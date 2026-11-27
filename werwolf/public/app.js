@@ -2,7 +2,8 @@
 (() => {
   'use strict';
 
-  const socket = io({ transports: ['websocket', 'polling'] });
+  // Standard: erst HTTP-Polling, dann Upgrade auf WebSocket – funktioniert auch in WLANs, die WebSockets blocken
+  const socket = io();
   const $app = document.getElementById('app');
   const $toast = document.getElementById('toast');
 
