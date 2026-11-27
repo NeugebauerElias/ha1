@@ -146,7 +146,7 @@ class Game {
     this.potions = { heal: true, poison: true };
     this.winner = null;
     this.lovers = null;
-    this.lastVote = null;
+    this.voteHistory = [];
     this.news = null;
   }
 
@@ -614,7 +614,9 @@ class Game {
     if (!witch) {
       await this.fakeStep('hexe');
     } else {
-      const victim = this.ns.wolfTarget ? this.player(this.ns.wolfTarget) : null;
+      // Greifen die Wölfe die Dorfnutte an, während sie woanders schläft, läuft der
+      // Angriff ins Leere – die Hexe sieht dann kein Opfer und verschwendet keinen Trank.
+      const victim = this.ns.wolfTarget && !this.attackMissesHarlot() ? this.player(this.ns.wolfTarget) : null;
       await this.waitFor('hexe', [witch.id], {
         data: { victim: victim ? { id: victim.id, name: victim.name } : null },
         onAction: (p, a, cur) => {
@@ -634,6 +636,13 @@ class Game {
     await this.narrate(say('witchSleep'));
   }
 
+  /** Haben die Wölfe die Dorfnutte angegriffen, obwohl sie nicht zuhause ist? */
+  attackMissesHarlot() {
+    const ns = this.ns;
+    const harlot = this.aliveWithRole('dorfnutte')[0] || null;
+    return !!(harlot && ns.wolfTarget === harlot.id && ns.harlotAt && ns.harlotAt !== harlot.id);
+  }
+
   /** Wer stirbt in dieser Nacht? */
   resolveNight() {
     const ns = this.ns;
@@ -642,8 +651,7 @@ class Game {
     const away = harlot && ns.harlotAt && ns.harlotAt !== harlot.id;
 
     if (ns.wolfTarget && !ns.healed) {
-      const harlotNotHome = harlot && ns.wolfTarget === harlot.id && away;
-      if (!harlotNotHome) deaths.push(ns.wolfTarget);
+      if (!this.attackMissesHarlot()) deaths.push(ns.wolfTarget);
       if (harlot && away && ns.harlotAt === ns.wolfTarget) deaths.push(harlot.id);
     }
     if (harlot && away && this.settings.harlotDiesAtWolf) {
@@ -715,8 +723,14 @@ class Game {
       onSkip: (cur) => cur.finish(cur.data.votes),
     });
 
-    this.lastVote = { votes: { ...votes }, candidates: allowed, round };
     const { top, max } = tally(Object.values(votes).filter((v) => v !== 'none'));
+    const record = {
+      day: this.dayNum,
+      round,
+      votes: voters.map((v) => ({ voter: v, target: votes[v] || null })),
+      result: !top.length ? { kind: 'none' } : top.length > 1 ? { kind: round === 1 ? 'runoff' : 'tie' } : { kind: 'lynch', id: top[0], count: max },
+    };
+    this.voteHistory.push(record);
     if (!top.length) {
       this.addLog(`Tag ${this.dayNum}: Niemand wurde gehängt.`);
       this.addNews({ text: 'Das Dorf hat heute niemanden gehängt.' });
@@ -1020,7 +1034,7 @@ class Game {
       prompt: this.promptFor(p),
       readyCount: c && c.step === 'ready' ? c.done.size : null,
       vote: null,
-      lastVote: null,
+      voteHistory: [],
       canSkip: isHost && !!c && c.step !== 'discussion' && c.step !== 'vote',
     };
     if (c && c.step === 'vote') {
@@ -1032,7 +1046,31 @@ class Game {
         closing: c.data.closing || null,
       };
     }
-    if (this.lastVote && this.phase !== 'lobby') view.lastVote = this.lastVote;
+    if (this.phase !== 'lobby') {
+      // Wer hat wen gewählt? (öffentlich, wie am echten Tisch)
+      const name = (id) => (this.player(id) ? this.player(id).name : '?');
+      view.voteHistory = this.voteHistory.map((r) => {
+        const byTarget = new Map();
+        const abstain = [];
+        const missing = [];
+        for (const { voter, target } of r.votes) {
+          if (target === 'none') abstain.push(name(voter));
+          else if (!target) missing.push(name(voter));
+          else {
+            if (!byTarget.has(target)) byTarget.set(target, []);
+            byTarget.get(target).push(name(voter));
+          }
+        }
+        return {
+          day: r.day,
+          round: r.round,
+          result: r.result.kind === 'lynch' ? { ...r.result, name: name(r.result.id) } : r.result,
+          targets: [...byTarget].map(([id, voters]) => ({ id, name: name(id), voters })).sort((a, b) => b.voters.length - a.voters.length),
+          abstain,
+          missing,
+        };
+      });
+    }
     if (this.news && (this.phase === 'day' || this.phase === 'end')) {
       view.news = {
         day: this.news.day,

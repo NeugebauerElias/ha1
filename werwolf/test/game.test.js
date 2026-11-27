@@ -265,3 +265,48 @@ test('Abstimmung startet, sobald die Mehrheit bereit ist; Neuigkeiten zeigen Tot
   await until(() => step() === 'vote', 'vote');
   assert.equal(g.viewFor(P('B')).prompt.kind, 'vote');
 });
+
+test('Hexe sieht kein Opfer, wenn die Wölfe die abwesende Dorfnutte angreifen', async () => {
+  const { g, P, act, id, startVote } = await setup({
+    W: 'werwolf', N: 'dorfnutte', H: 'hexe', A: 'dorfbewohner', B: 'dorfbewohner',
+  });
+  await act('N', 'dorfnutte', { target: id('A') });
+  await act('W', 'werwolf', { target: id('N') });
+  await until(() => g.current && g.current.step === 'hexe', 'hexe');
+  const pr = g.viewFor(P('H')).prompt;
+  assert.equal(pr.victim, null);
+  assert.equal(pr.canHeal, false);
+  await act('H', 'hexe', { heal: true });
+  await startVote();
+  assert.equal(P('N').alive, true);
+  assert.equal(g.potions.heal, true, 'Heiltrank nicht verbraucht');
+});
+
+test('Hexe heilt das Opfer, bei dem die Dorfnutte schläft → beide überleben', async () => {
+  const { P, act, id, startVote } = await setup({
+    W: 'werwolf', N: 'dorfnutte', H: 'hexe', A: 'dorfbewohner', B: 'dorfbewohner',
+  });
+  await act('N', 'dorfnutte', { target: id('A') });
+  await act('W', 'werwolf', { target: id('A') });
+  await act('H', 'hexe', { heal: true });
+  await startVote();
+  assert.equal(P('A').alive, true);
+  assert.equal(P('N').alive, true);
+});
+
+test('Nach der Abstimmung sieht jeder, wer wen gewählt hat', async () => {
+  const { g, P, act, id, startVote, voteAll } = await setup({
+    W: 'werwolf', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner', D: 'dorfbewohner',
+  });
+  await act('W', 'werwolf', { target: id('A') });
+  await startVote();
+  await voteAll({ W: 'B', B: 'W', C: 'W', D: null });
+  await until(() => g.phase === 'end', 'spielende');
+  const h = g.viewFor(P('C')).voteHistory;
+  assert.equal(h.length, 1);
+  assert.equal(h[0].result.kind, 'lynch');
+  assert.equal(h[0].result.name, 'W');
+  assert.deepEqual(h[0].targets.find((t) => t.name === 'W').voters.sort(), ['B', 'C']);
+  assert.deepEqual(h[0].targets.find((t) => t.name === 'B').voters, ['W']);
+  assert.deepEqual(h[0].abstain, ['D']);
+});

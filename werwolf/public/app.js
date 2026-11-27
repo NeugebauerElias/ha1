@@ -461,6 +461,8 @@
       main = `<div class="card"><h2>⚖️ Abstimmung läuft</h2><p class="muted">Die Lebenden stimmen ab.</p></div>`;
     }
 
+    // Direkt nach der Abstimmung: Ergebnis prominent oben zeigen
+    const votesFirst = !night && !s.vote && (s.voteHistory || []).some((r) => r.day === s.dayNum);
     // Auch ein toter Host muss das Spiel weiterleiten können
     if (s.step === 'discussion' && !s.prompt && me.isHost && !me.alive) {
       main += '<button class="block" data-act="startVote">⚖️ Abstimmung starten</button>';
@@ -475,7 +477,9 @@
       ${s.stepLabel && night ? `<div class="stepline">${esc(s.stepLabel)}…</div>` : ''}
       ${!night ? viewNews() : ''}
       ${main}
+      ${votesFirst ? viewVotes() : ''}
       ${viewPlayers()}
+      ${votesFirst ? '' : viewVotes()}
       ${viewLog()}`;
   }
 
@@ -634,6 +638,33 @@
     return `<div class="card"><h3>Dorfbewohner</h3><div class="grid">${cards}</div></div>`;
   }
 
+  // Wer hat wen gewählt? Alle Abstimmungen, die neueste oben
+  function viewVotes() {
+    const hist = state.voteHistory || [];
+    if (!hist.length) return '';
+    const latestOpen = state.phase === 'day' && !state.vote;
+    const items = hist.map((r, i) => ({ r, i })).reverse().map(({ r, i }) => {
+      const res = r.result.kind === 'lynch'
+        ? `⚰️ ${esc(r.result.name)} gehängt (${r.result.count} ${r.result.count === 1 ? 'Stimme' : 'Stimmen'})`
+        : r.result.kind === 'runoff' ? '⚖️ Gleichstand → Stichwahl'
+          : r.result.kind === 'tie' ? '⚖️ Erneuter Gleichstand – niemand gehängt'
+            : '🤷 Niemand gehängt';
+      const rows = r.targets.map((t) => `
+        <li><b>${esc(t.name)}</b> <span class="vcount">${t.voters.length}×</span><br>
+          <span class="muted small">← ${t.voters.map(esc).join(', ')}</span></li>`).join('');
+      const extra = [
+        r.abstain.length ? `<li class="muted small">🤐 Enthalten: ${r.abstain.map(esc).join(', ')}</li>` : '',
+        r.missing.length ? `<li class="muted small">⏳ Nicht abgestimmt: ${r.missing.map(esc).join(', ')}</li>` : '',
+      ].join('');
+      const open = latestOpen && i === hist.length - 1 && r.day === state.dayNum;
+      return `<details class="vote-rec" ${open ? 'open' : ''}>
+        <summary>Tag ${r.day}${r.round > 1 ? ' · Stichwahl' : ''}: ${res}</summary>
+        <ul class="vote-list">${rows}${extra}</ul>
+      </details>`;
+    }).join('');
+    return `<div class="card"><h3>🗳️ Wer hat wen gewählt?</h3>${items}</div>`;
+  }
+
   function viewLog() {
     const items = state.log.slice().reverse();
     if (!items.length) return '';
@@ -657,6 +688,7 @@
       </div>
       ${viewNews()}
       ${viewPlayers()}
+      ${viewVotes()}
       ${viewLog()}
       ${state.you.isHost
         ? '<button class="block" data-act="toLobby">🔁 Neue Runde (zurück zur Lobby)</button>'

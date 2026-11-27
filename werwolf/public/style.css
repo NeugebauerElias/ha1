@@ -283,3 +283,11 @@ details summary { cursor: pointer; font-weight: 600; }
 .news .nt small { display: block; color: var(--muted); font-size: .85rem; }
 .news li.news-you { color: var(--danger); }
 .news li.news-info { color: var(--muted); }
+
+/* ---------- Abstimmungs-Übersicht ---------- */
+.vote-rec { border-top: 1px solid var(--panel-border); padding: 10px 0; }
+.vote-rec:first-of-type { border-top: 0; }
+.vote-rec summary { font-weight: 600; }
+.vote-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.vote-list li { padding: 6px 0; }
+.vote-list .vcount { color: var(--danger); font-weight: 800; }
