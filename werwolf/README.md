@@ -52,15 +52,12 @@ Der Server gibt die Adressen aus, z. B. `http://192.168.0.23:3000`. Alle Handys 
 
 ## Kostenlos online stellen (Render.com)
 
-1. Kostenloses Konto auf <https://render.com> anlegen und mit GitHub verbinden.
-2. **New → Web Service** → dieses Repository wählen.
-3. Einstellungen:
-   - **Root Directory:** `werwolf`
-   - **Runtime:** Node
-   - **Build Command:** `npm install`
-   - **Start Command:** `npm start`
-   - **Instance Type:** Free
-4. **Create Web Service**. Nach ein paar Minuten gibt es eine Adresse wie `https://werwolf-xyz.onrender.com`, die ihr allen schickt.
+Im Repo liegt eine fertige `render.yaml`, du musst nichts eintragen:
+
+1. Kostenloses Konto auf <https://render.com> anlegen (am einfachsten „Sign in with GitHub“).
+2. **New → Blueprint** → dieses Repository auswählen (bei Bedarf Render den Zugriff darauf erlauben).
+3. Den Branch mit der App wählen und auf **Apply / Deploy Blueprint** klicken.
+4. Nach ein paar Minuten steht unter dem Service „werwolf“ eine Adresse wie `https://werwolf-xyz.onrender.com`. Die schickst du allen.
 
 Hinweis: Der kostenlose Render-Server schläft nach ca. 15 Minuten ohne Besucher ein. Der erste Aufruf dauert dann bis zu einer Minute. Spiele liegen nur im Arbeitsspeicher; bei einem Neustart des Servers gehen laufende Spiele verloren.
 

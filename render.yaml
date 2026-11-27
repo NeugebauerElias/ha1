@@ -1,0 +1,10 @@
+# Render-Blueprint für die Werwolf-App (Ordner werwolf/)
+services:
+  - type: web
+    name: werwolf
+    runtime: node
+    rootDir: werwolf
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
