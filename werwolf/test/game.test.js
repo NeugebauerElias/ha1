@@ -245,3 +245,23 @@ test('Zurück zur Lobby bricht das laufende Spiel ab', async () => {
   assert.equal(g.phase, 'lobby');
   assert.ok(g.players.every((p) => p.role === null));
 });
+
+test('Abstimmung startet, sobald die Mehrheit bereit ist; Neuigkeiten zeigen Tote', async () => {
+  const { g, P, act, id, step } = await setup({
+    W: 'werwolf', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner', D: 'dorfbewohner',
+  });
+  await act('W', 'werwolf', { target: id('A') });
+  await until(() => step() === 'discussion', 'discussion');
+  const news = g.viewFor(P('B')).news;
+  assert.equal(news.items[0].name, 'A');
+  assert.equal(news.items[0].role, 'dorfbewohner');
+  assert.equal(g.viewFor(P('A')).news.items[0].isYou, true);
+  // 4 Lebende: 2 reichen nicht, der dritte startet die Abstimmung
+  await act('B', 'discussion', { ready: true });
+  await act('C', 'discussion', { ready: true });
+  assert.equal(step(), 'discussion');
+  assert.equal(g.viewFor(P('B')).discussion.need, 3);
+  await act('D', 'discussion', { ready: true });
+  await until(() => step() === 'vote', 'vote');
+  assert.equal(g.viewFor(P('B')).prompt.kind, 'vote');
+});

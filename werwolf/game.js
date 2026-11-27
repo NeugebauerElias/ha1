@@ -146,6 +146,7 @@ class Game {
     this.winner = null;
     this.lovers = null;
     this.lastVote = null;
+    this.news = null;
   }
 
   // ----- Hilfsfunktionen ---------------------------------------------------
@@ -221,6 +222,10 @@ class Game {
 
   addLog(text, kind = 'info') {
     this.log.push({ text, kind, day: this.dayNum, night: this.nightNum });
+  }
+
+  addNews(item) {
+    if (this.news) this.news.items.push(item);
   }
 
   async narrate(text, pause = 1500) {
@@ -460,6 +465,7 @@ class Game {
     this.nightNum++;
     this.phase = 'night';
     this.step = 'intro';
+    this.news = null;
     this.ns = { harlotAt: null, wolfTarget: null, healed: false, poisoned: null };
     await this.narrate(
       this.nightNum === 1
@@ -655,6 +661,8 @@ class Game {
     this.phase = 'day';
     this.step = 'morning';
     const deaths = this.resolveNight();
+    // Neuigkeiten, die den ganzen Tag auf jedem Handy stehen bleiben
+    this.news = { day: this.dayNum, items: [], quiet: !deaths.length };
     await this.narrate('Die Sonne geht auf. Das ganze Dorf erwacht und öffnet die Augen.');
     if (!deaths.length) {
       this.addLog(`Nacht ${this.nightNum}: Niemand ist gestorben.`);
@@ -665,8 +673,16 @@ class Game {
     if (await this.checkWin()) return;
 
     this.step = 'discussion';
-    await this.narrate('Diskutiert jetzt: Wer von euch ist ein Werwolf? Wenn ihr bereit seid, startet der Host die Abstimmung.', 500);
-    await this.waitFor('discussion', []);
+    await this.narrate('Diskutiert jetzt: Wer von euch ist ein Werwolf? Wer bereit zur Abstimmung ist, tippt auf seinem Handy auf „Bereit“.', 500);
+    // Die Abstimmung startet, sobald mehr als die Hälfte der Lebenden bereit ist
+    await this.waitFor('discussion', this.alive().map((p) => p.id), {
+      onAction: (p, a, cur) => {
+        if (a.ready) cur.done.add(p.id);
+        else cur.done.delete(p.id);
+        if (cur.done.size > cur.actors.length / 2) cur.finish();
+        else this.broadcast();
+      },
+    });
     await this.voteRound(null, 1);
     if (this.winner) return;
     await this.checkWin();
@@ -705,12 +721,14 @@ class Game {
     const { top, max } = tally(Object.values(votes).filter((v) => v !== 'none'));
     if (!top.length) {
       this.addLog(`Tag ${this.dayNum}: Niemand wurde gehängt.`);
+      this.addNews({ text: 'Das Dorf hat heute niemanden gehängt.' });
       await this.narrate('Das Dorf konnte sich nicht entscheiden. Heute wird niemand gehängt.');
       return;
     }
     if (top.length > 1) {
       if (round === 1) return this.voteRound(top, 2);
       this.addLog(`Tag ${this.dayNum}: Erneuter Gleichstand – niemand wurde gehängt.`);
+      this.addNews({ text: 'Erneuter Gleichstand – heute wurde niemand gehängt.' });
       await this.narrate('Wieder Gleichstand. Heute wird niemand gehängt.');
       return;
     }
@@ -718,6 +736,7 @@ class Game {
     await this.narrate(`Das Dorf hat entschieden. Mit ${max} ${max === 1 ? 'Stimme' : 'Stimmen'} wird ${victim.name} gehängt.`);
     if (victim.role === 'narr') {
       victim.alive = false;
+      this.addNews({ id: victim.id, name: victim.name, how: 'wurde gehängt' });
       this.addLog(`Tag ${this.dayNum}: ${victim.name} wurde gehängt – und war der Narr!`, 'death');
       await this.endGame({
         team: 'narr',
@@ -760,6 +779,7 @@ class Game {
       const when = cause === 'night' ? `Nacht ${this.nightNum}` : `Tag ${this.dayNum}`;
       const how = d.grief ? 'starb vor Kummer' : cause === 'night' ? 'starb in der Nacht' : cause === 'hunter' ? 'wurde vom Jäger erschossen' : 'wurde gehängt';
       this.addLog(`${when}: ${d.p.name} ${how}.`, 'death');
+      this.addNews({ id: d.p.id, name: d.p.name, how });
       await this.narrate(text);
     }
 
@@ -939,6 +959,8 @@ class Game {
           text: 'Du stirbst – aber nicht allein! Wen nimmst du mit in den Tod?',
           choices: others(), min: 1, max: 1, confirmLabel: 'Schießen', allowNone: true, noneLabel: 'Niemanden erschießen',
         };
+      case 'discussion':
+        return { ...base, kind: 'discuss' };
       case 'vote':
         return {
           ...base, kind: 'vote', title: c.data.round === 1 ? '⚖️ Wer soll gehängt werden?' : '⚖️ Stichwahl',
@@ -1013,6 +1035,20 @@ class Game {
       };
     }
     if (this.lastVote && this.phase !== 'lobby') view.lastVote = this.lastVote;
+    if (this.news && (this.phase === 'day' || this.phase === 'end')) {
+      view.news = {
+        day: this.news.day,
+        quiet: this.news.quiet,
+        items: this.news.items.map((it) => {
+          if (!it.id) return it;
+          const t = this.player(it.id);
+          return { ...it, role: t && this.canSeeRole(p, t) ? t.role : null, isYou: it.id === p.id };
+        }),
+      };
+    }
+    if (c && c.step === 'discussion') {
+      view.discussion = { ready: c.done.size, total: c.actors.length, need: Math.floor(c.actors.length / 2) + 1 };
+    }
     return view;
   }
 }

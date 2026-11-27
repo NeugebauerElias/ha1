@@ -154,7 +154,11 @@
 
   socket.on('state', (s) => {
     const prevKey = state && state.prompt ? state.prompt.key : null;
+    const prevPhase = state ? state.phase : null;
     state = s;
+    if (prevPhase === 'night' && s.phase === 'day' && vibrateOn() && navigator.vibrate) {
+      navigator.vibrate([400, 150, 400]); // Morgen: alle dürfen die Augen öffnen
+    }
     const key = s.prompt ? s.prompt.key : null;
     if (key !== ui.selKey) {
       ui.sel = [];
@@ -162,7 +166,7 @@
       ui.heal = false;
       ui.poison = null;
     }
-    if (key && key !== prevKey && !s.prompt.acted && s.prompt.kind !== 'ready' && vibrateOn() && navigator.vibrate) {
+    if (key && key !== prevKey && !s.prompt.acted && s.prompt.kind !== 'ready' && s.prompt.kind !== 'discuss' && vibrateOn() && navigator.vibrate) {
       navigator.vibrate([120, 80, 120]);
     }
     if (s.narration && s.narration.id !== ui.lastNarrationId) {
@@ -337,7 +341,8 @@
            ${s.startError ? `<p class="error center">${esc(s.startError)}</p>` : ''}`
         : '<p class="center muted pulse">Warte, bis der Host das Spiel startet…</p>'}
       <p class="muted small center" style="margin-top:14px">
-        Tipp: Lege ein Handy (oder einen Laptop) mit 🔊 als Erzähler in die Mitte – es liest alle Ansagen vor.
+        Niemand muss Erzähler sein: Alle Ansagen und Todesfälle erscheinen auf jedem Handy, wer dran ist, dessen Handy vibriert,
+        und bei Sonnenaufgang vibrieren alle. Optional liest ein Gerät mit 🔊 die Ansagen laut vor.
       </p>`;
   }
 
@@ -396,13 +401,12 @@
       main = `<div class="card sleep">
         <div class="zz">😴</div>
         <h2>Augen zu!</h2>
-        <p class="muted">Du schläfst. Wenn du dran bist, vibriert dein Handy.</p>
+        <p class="muted">Du schläfst. Wenn du dran bist, vibriert dein Handy kurz. Bei Sonnenaufgang vibriert es lang – dann dürfen alle die Augen öffnen.</p>
       </div>`;
     } else if (s.step === 'discussion') {
       main = `<div class="card">
         <h2>🗣️ Diskussion</h2>
-        <p>Wer ist verdächtig? Besprecht euch – danach wird abgestimmt.</p>
-        ${me.isHost ? '<button class="block" data-act="startVote">⚖️ Abstimmung starten</button>' : '<p class="muted small">Der Host startet die Abstimmung.</p>'}
+        <p>Die Lebenden diskutieren. Die Abstimmung startet, sobald die Mehrheit bereit ist.</p>
       </div>`;
     } else if (s.vote) {
       main = `<div class="card"><h2>⚖️ Abstimmung läuft</h2><p class="muted">Die Lebenden stimmen ab.</p></div>`;
@@ -420,9 +424,29 @@
       ${topbar(title)}
       ${narrator()}
       ${s.stepLabel && night ? `<div class="stepline">${esc(s.stepLabel)}…</div>` : ''}
+      ${!night ? viewNews() : ''}
       ${main}
       ${viewPlayers()}
       ${viewLog()}`;
+  }
+
+  function viewNews() {
+    const n = state.news;
+    if (!n) return '';
+    const rows = n.items.map((it) => {
+      if (!it.id) return `<li class="news-info">ℹ️ ${esc(it.text)}</li>`;
+      return `<li class="${it.isYou ? 'news-you' : ''}">
+        <span class="nk">💀</span>
+        <span class="nt"><b>${esc(it.name)}</b>${it.isYou ? ' (du)' : ''} ${esc(it.how)}${it.role ? `<small>${esc(roleLabel(it.role))}</small>` : ''}</span>
+      </li>`;
+    }).join('');
+    return `<div class="card news">
+      <h2>☀️ Was seit gestern Nacht geschah</h2>
+      <ul>
+        ${n.quiet ? '<li class="news-info">🌅 In der Nacht ist niemand gestorben.</li>' : ''}
+        ${rows || (n.quiet ? '' : '<li class="news-info pulse">Wird gleich verkündet…</li>')}
+      </ul>
+    </div>`;
   }
 
   function narrator() {
@@ -513,6 +537,17 @@
       </div>`;
     }
 
+    if (pr.kind === 'discuss') {
+      const d = state.discussion || { ready: 0, total: 0, need: 0 };
+      return `<div class="card">
+        <h2>🗣️ Diskussion</h2>
+        <p>Wer ist verdächtig? Besprecht euch. Wenn du abstimmen willst, tippe auf „Bereit“ – sobald die Mehrheit bereit ist, startet die Abstimmung.</p>
+        <button class="block ${pr.acted ? 'ghost' : ''}" data-act="discussReady">${pr.acted ? '↩️ Doch noch nicht bereit' : '✋ Bereit zur Abstimmung'}</button>
+        <p class="center muted small" style="margin-top:10px">${d.ready}/${d.total} bereit – ab ${d.need} geht es los</p>
+        ${state.you.isHost ? '<p class="center"><button class="ghost small" data-act="startVote">Abstimmung sofort starten</button></p>' : ''}
+      </div>`;
+    }
+
     if (pr.kind === 'vote') {
       const counts = {};
       const v = state.vote;
@@ -571,6 +606,7 @@
         <p>${esc(w.text || '')}</p>
         <p><span class="badge">${won ? '🎉 Du hast gewonnen!' : '😢 Du hast verloren'}</span></p>
       </div>
+      ${viewNews()}
       ${viewPlayers()}
       ${viewLog()}
       ${state.you.isHost
@@ -695,6 +731,7 @@
         ui.peek = false;
         break;
       case 'confirm': act({ confirm: true }); break;
+      case 'discussReady': act({ ready: !(pr && pr.acted) }); break;
       case 'choose': {
         if (!pr) return;
         const id = el.dataset.id;

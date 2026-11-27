@@ -274,3 +274,12 @@ button.icon { min-height: 40px; min-width: 40px; padding: 6px 10px; border-radiu
 @keyframes pulse { 50% { opacity: .55; } }
 
 details summary { cursor: pointer; font-weight: 600; }
+
+/* ---------- Neuigkeiten ---------- */
+.news ul { list-style: none; padding: 0; margin: 0; }
+.news li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--panel-border); font-size: 1.05rem; }
+.news li:last-child { border-bottom: 0; }
+.news .nk { font-size: 1.3rem; }
+.news .nt small { display: block; color: var(--muted); font-size: .85rem; }
+.news li.news-you { color: var(--danger); }
+.news li.news-info { color: var(--muted); }
