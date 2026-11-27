@@ -71,6 +71,36 @@
     if (v === null || v === undefined) return !!(state && state.you.isHost);
     return !!v;
   }
+  function chimeOn() {
+    const v = store.get('ww_chime');
+    return v === null || v === undefined ? true : !!v;
+  }
+
+  // Kurzer Weckton bei Sonnenaufgang (wichtig für iPhones, die nicht vibrieren können)
+  let audioCtx = null;
+  function unlockAudio() {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch { /* kein Audio */ }
+  }
+  function chime() {
+    if (!chimeOn() || !audioCtx) return;
+    const t = audioCtx.currentTime;
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, t + i * 0.18);
+      g.gain.linearRampToValueAtTime(0.25, t + i * 0.18 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.18 + 0.9);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t + i * 0.18);
+      o.stop(t + i * 0.18 + 1);
+    });
+  }
+
   function vibrateOn() {
     const v = store.get('ww_vibrate');
     return v === null || v === undefined ? true : !!v;
@@ -156,8 +186,10 @@
     const prevKey = state && state.prompt ? state.prompt.key : null;
     const prevPhase = state ? state.phase : null;
     state = s;
-    if (prevPhase === 'night' && s.phase === 'day' && vibrateOn() && navigator.vibrate) {
-      navigator.vibrate([400, 150, 400]); // Morgen: alle dürfen die Augen öffnen
+    if (prevPhase === 'night' && s.phase === 'day') {
+      // Morgen: alle dürfen die Augen öffnen
+      if (vibrateOn() && navigator.vibrate) navigator.vibrate([400, 150, 400]);
+      chime();
     }
     const key = s.prompt ? s.prompt.key : null;
     if (key !== ui.selKey) {
@@ -401,7 +433,7 @@
       main = `<div class="card sleep">
         <div class="zz">😴</div>
         <h2>Augen zu!</h2>
-        <p class="muted">Du schläfst. Wenn du dran bist, vibriert dein Handy kurz. Bei Sonnenaufgang vibriert es lang – dann dürfen alle die Augen öffnen.</p>
+        <p class="muted">Du schläfst. Wenn du dran bist, vibriert dein Handy kurz. Bei Sonnenaufgang vibriert es lang und spielt einen Ton – dann dürfen alle die Augen öffnen.</p>
       </div>`;
     } else if (s.step === 'discussion') {
       main = `<div class="card">
@@ -630,6 +662,10 @@
           <div class="txt">📳 Vibrieren, wenn ich dran bin</div>
           <div class="switch ${vibrateOn() ? 'on' : ''}"></div>
         </div>
+        <div class="toggle" data-act="chime">
+          <div class="txt">🔔 Ton bei Sonnenaufgang<small>Damit alle wissen, dass sie die Augen öffnen dürfen (iPhones können nicht vibrieren).</small></div>
+          <div class="switch ${chimeOn() ? 'on' : ''}"></div>
+        </div>
         ${me.isHost && s.canSkip ? '<button class="ghost block" data-act="skip">⏭️ Aktuellen Schritt überspringen<br><small class="muted">falls jemand nicht reagiert</small></button>' : ''}
         ${me.isHost && inGame ? '<button class="ghost block" data-act="toLobby">🔁 Spiel abbrechen → Lobby</button>' : ''}
         <button class="danger block" data-act="leave">Spiel verlassen</button>
@@ -641,6 +677,7 @@
   // ---------- Klicks ----------
   document.addEventListener('click', async (e) => {
     speech.unlock();
+    unlockAudio();
     const el = e.target.closest('[data-act]');
     if (!el) return;
     if (el.classList.contains('sheet-back') && e.target.closest('[data-stop]')) return;
@@ -679,6 +716,11 @@
       case 'vibrate':
         store.set('ww_vibrate', !vibrateOn());
         if (vibrateOn() && navigator.vibrate) navigator.vibrate(100);
+        render();
+        break;
+      case 'chime':
+        store.set('ww_chime', !chimeOn());
+        chime();
         render();
         break;
       case 'menu': ui.menu = true; render(); break;

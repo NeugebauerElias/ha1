@@ -9,9 +9,11 @@ Alle spielen am eigenen Handy. Die App ist der Erzähler: Sie sagt an, wer aufwa
 3. Der Host stellt die **Rollen** ein (oder nimmt den automatischen Vorschlag) und startet.
 4. Jeder schaut sich heimlich seine **Rollenkarte** an und tippt auf „Gesehen“.
 5. **Niemand muss Erzähler sein.** Nachts schließen alle die Augen. Wer dran ist, dessen Handy **vibriert kurz** und zeigt die geheime Aktion an.
-   Bei Sonnenaufgang **vibrieren alle Handys lang**, und auf jedem Handy steht, **wer in der Nacht gestorben ist** (inkl. Rolle, falls aufgedeckt).
+   Bei Sonnenaufgang **vibrieren alle Handys lang und spielen einen kurzen Ton**, und auf jedem Handy steht, **wer in der Nacht gestorben ist** (inkl. Rolle, falls aufgedeckt).
    Optional kann ein Gerät mit 🔊 alle Ansagen laut vorlesen (im Menü ☰ einstellbar).
 6. Am Tag wird diskutiert. Wer abstimmen will, tippt auf **„Bereit“**. Sobald die Mehrheit bereit ist, startet die **Abstimmung** am Handy.
+
+**iPhone:** Safari kann nicht vibrieren. iPhone-Spieler sollten nachts ab und zu kurz aufs Display blinzeln, ob sie dran sind (oder den Ton anlassen), der Morgen-Ton kommt aber auch dort.
 
 Wenn jemand nicht reagiert, kann der Host im Menü ☰ den aktuellen Schritt überspringen.
 Wer die Seite neu lädt oder das Handy sperrt, landet automatisch wieder im Spiel. Auf einem anderen Gerät kommt man mit dem gleichen Namen und Code wieder rein.
