@@ -1,0 +1,73 @@
+# 🐺 Werwolf – Web-App mit automatischem Erzähler
+
+Alle spielen am eigenen Handy. Die App ist der Erzähler: Sie sagt an, wer aufwacht, sammelt die nächtlichen Aktionen ein, verkündet morgens die Toten, führt die Abstimmung durch und erkennt, wer gewonnen hat.
+
+## So wird gespielt
+
+1. **Einer erstellt ein Spiel** (wird Host) und zeigt den **4-stelligen Code bzw. QR-Code**.
+2. Alle anderen öffnen die Seite am Handy und **treten mit Namen + Code bei**.
+3. Der Host stellt die **Rollen** ein (oder nimmt den automatischen Vorschlag) und startet.
+4. Jeder schaut sich heimlich seine **Rollenkarte** an und tippt auf „Gesehen“.
+5. **Ein Gerät mit 🔊 liest die Ansagen vor** (beim Host standardmäßig an). Leg es in die Mitte, alle schließen die Augen.
+   Wer nachts dran ist, dessen Handy **vibriert** und zeigt die Aktion an.
+6. Am Tag wird diskutiert, der Host startet die **Abstimmung**, alle stimmen am Handy ab.
+
+Wenn jemand nicht reagiert, kann der Host im Menü ☰ den aktuellen Schritt überspringen.
+Wer die Seite neu lädt oder das Handy sperrt, landet automatisch wieder im Spiel. Auf einem anderen Gerät kommt man mit dem gleichen Namen und Code wieder rein.
+
+## Rollen
+
+| Rolle | Fähigkeit |
+|---|---|
+| 🐺 Werwolf | Wählen nachts gemeinsam ein Opfer (sie sehen live, wen die anderen Wölfe wählen). Sind sie sich nach 30 s nicht einig, entscheidet die Mehrheit. |
+| 🔮 Seherin | Sieht jede Nacht die Rolle eines Spielers. |
+| 🧪 Hexe | Sieht das Opfer der Wölfe; je einmal im Spiel: Heiltrank und Gifttrank. |
+| 💘 Amor | Verliebt in der ersten Nacht zwei Spieler. Stirbt einer, stirbt der andere vor Kummer. Sind Wolf und Dorfbewohner verliebt und als Letzte übrig, gewinnt das Paar. |
+| 🏹 Jäger | Nimmt beim Tod einen Spieler mit. |
+| 🃏 Narr | Gewinnt allein, wenn er am Tag gehängt wird. |
+| 💋 Dorfnutte | Schläft jede Nacht bei jemandem (oder zuhause). Wird sie zuhause angegriffen, während sie weg ist, überlebt sie. Schläft sie beim Opfer der Wölfe oder (abschaltbar) bei einem Werwolf, stirbt sie. |
+| 🧑‍🌾 Dorfbewohner | Keine Fähigkeit, füllt die restlichen Plätze. |
+
+**Nachtreihenfolge:** Amor → Verliebte (nur 1. Nacht) → Seherin → Dorfnutte → Werwölfe → Hexe.
+Ist eine Rolle tot, wird ihr Schritt trotzdem mit zufälliger Dauer angesagt, damit niemand es am Timing merkt.
+
+**Abstimmung:** Wer die meisten Stimmen hat, wird gehängt. Bei Gleichstand gibt es eine Stichwahl, bei erneutem Gleichstand stirbt niemand.
+
+**Einstellungen (Lobby):** Rollen der Toten aufdecken · Tote sehen alle Rollen · Dorfnutte stirbt beim Werwolf.
+
+## Lokal starten (z. B. im WLAN)
+
+Voraussetzung: [Node.js](https://nodejs.org) ab Version 18.
+
+```bash
+cd werwolf
+npm install
+npm start
+```
+
+Der Server gibt die Adressen aus, z. B. `http://192.168.0.23:3000`. Alle Handys im selben WLAN öffnen diese Adresse.
+
+## Kostenlos online stellen (Render.com)
+
+1. Kostenloses Konto auf <https://render.com> anlegen und mit GitHub verbinden.
+2. **New → Web Service** → dieses Repository wählen.
+3. Einstellungen:
+   - **Root Directory:** `werwolf`
+   - **Runtime:** Node
+   - **Build Command:** `npm install`
+   - **Start Command:** `npm start`
+   - **Instance Type:** Free
+4. **Create Web Service**. Nach ein paar Minuten gibt es eine Adresse wie `https://werwolf-xyz.onrender.com`, die ihr allen schickt.
+
+Hinweis: Der kostenlose Render-Server schläft nach ca. 15 Minuten ohne Besucher ein. Der erste Aufruf dauert dann bis zu einer Minute. Spiele liegen nur im Arbeitsspeicher; bei einem Neustart des Servers gehen laufende Spiele verloren.
+
+## Entwicklung
+
+```bash
+npm test                          # Regeltests (Dorfnutte, Hexe, Amor, Jäger, Narr, Stichwahl …)
+WERWOLF_SPEED=0.1 npm start       # Erzähler 10× schneller, praktisch zum Ausprobieren
+```
+
+- `game.js`: komplette Spiellogik und Erzähler-Ablauf
+- `server.js`: Express + Socket.io, Räume, Wiederverbinden, QR-Code
+- `public/`: Handy-Oberfläche (reines HTML/CSS/JS). Die Sprachausgabe nutzt die eingebaute Stimme des Browsers (Web Speech API).

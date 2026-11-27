@@ -1,0 +1,247 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Game, suggestRoles } = require('../game');
+
+async function until(fn, label = 'condition', ms = 3000) {
+  const t0 = Date.now();
+  while (!fn()) {
+    if (Date.now() - t0 > ms) throw new Error(`Timeout: ${label}`);
+    await new Promise((r) => setTimeout(r, 1));
+  }
+}
+
+/** Erstellt ein Spiel und verteilt die Rollen fest: { Name: 'rolle' } */
+async function setup(roles, settings = {}) {
+  const g = new Game('TEST', { speed: 0 });
+  const names = Object.keys(roles);
+  for (const n of names) g.addPlayer(n);
+  const counts = {};
+  for (const r of Object.values(roles)) counts[r] = (counts[r] || 0) + 1;
+  Object.assign(g.settings, settings);
+  g.hostCommand(g.players[0], 'settings', {
+    roles: { werwolf: counts.werwolf || 1, seherin: 0, hexe: 0, amor: 0, jaeger: 0, narr: 0, dorfnutte: 0 },
+  });
+  g.hostCommand(g.players[0], 'start');
+  for (const p of g.players) p.role = roles[p.name];
+  g.roleSetup = counts;
+  const P = (n) => g.players.find((p) => p.name === n);
+  const step = () => g.current && g.current.step;
+  const act = async (name, stepName, data) => {
+    await until(() => step() === stepName && g.current.actors.includes(P(name).id), `${name}@${stepName} (ist: ${step()})`);
+    g.handleAction(P(name), { step: stepName, ...data });
+  };
+  const id = (n) => P(n).id;
+  // alle bereit
+  for (const n of names) await act(n, 'ready', { ready: true });
+  const startVote = async () => {
+    await until(() => step() === 'discussion' || g.phase === 'end', 'discussion');
+    if (g.phase !== 'end') g.hostCommand(g.players.find((p) => p.id === g.hostId), 'startVote');
+  };
+  const voteAll = async (votes) => {
+    await until(() => step() === 'vote', 'vote');
+    for (const [voter, target] of Object.entries(votes)) g.handleAction(P(voter), { step: 'vote', target: target ? id(target) : null });
+  };
+  return { g, P, act, id, step, startVote, voteAll };
+}
+
+test('Rollenvorschlag passt zur Spielerzahl', () => {
+  for (let n = 3; n <= 30; n++) {
+    const r = suggestRoles(n);
+    const special = Object.values(r).reduce((a, b) => a + b, 0);
+    assert.ok(special <= n, `zu viele Rollen bei ${n}`);
+    assert.ok(r.werwolf >= 1 && r.werwolf < n - r.werwolf);
+  }
+});
+
+test('Start wird mit ungültigen Rollen verweigert', () => {
+  const g = new Game('X', { speed: 0 });
+  g.addPlayer('A');
+  g.addPlayer('B');
+  assert.match(g.hostCommand(g.players[0], 'start').error, /Mindestens/);
+  g.addPlayer('C');
+  g.hostCommand(g.players[0], 'settings', { roles: { werwolf: 2 } });
+  assert.match(g.hostCommand(g.players[0], 'start').error, /Werwölfe/);
+});
+
+test('Werwölfe fressen, Dorf hängt den Wolf → Dorf gewinnt', async () => {
+  const { g, P, act, id, startVote, voteAll } = await setup({ Anna: 'werwolf', Ben: 'dorfbewohner', Cleo: 'dorfbewohner', Dan: 'dorfbewohner' });
+  await act('Anna', 'werwolf', { target: id('Ben') });
+  await startVote();
+  assert.equal(P('Ben').alive, false);
+  await voteAll({ Anna: 'Cleo', Cleo: 'Anna', Dan: 'Anna' });
+  await until(() => g.phase === 'end', 'end');
+  assert.equal(g.winner.team, 'village');
+  assert.equal(P('Anna').alive, false);
+});
+
+test('Wölfe müssen sich einigen; Uneinigkeit → Mehrheit entscheidet', async () => {
+  const { g, P, act, id, startVote } = await setup({
+    W1: 'werwolf', W2: 'werwolf', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner', D: 'dorfbewohner',
+  });
+  await act('W1', 'werwolf', { target: id('A') });
+  await act('W2', 'werwolf', { target: id('B') });
+  assert.ok(g.current.data.deadline, 'Countdown läuft');
+  await act('W2', 'werwolf', { target: id('A') });
+  assert.equal(g.current.data.agreed, true);
+  await startVote();
+  assert.equal(P('A').alive, false);
+  assert.equal(P('B').alive, true);
+});
+
+test('Dorfnutte: nicht zuhause → überlebt den Angriff', async () => {
+  const { P, act, id, startVote } = await setup({ W: 'werwolf', N: 'dorfnutte', A: 'dorfbewohner', B: 'dorfbewohner' });
+  await act('N', 'dorfnutte', { target: id('A') });
+  await act('W', 'werwolf', { target: id('N') });
+  await startVote();
+  assert.equal(P('N').alive, true);
+  assert.equal(P('A').alive, true);
+});
+
+test('Dorfnutte: schläft beim Opfer → stirbt mit', async () => {
+  const { P, act, id, startVote } = await setup({ W: 'werwolf', N: 'dorfnutte', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner' });
+  await act('N', 'dorfnutte', { target: id('A') });
+  await act('W', 'werwolf', { target: id('A') });
+  await startVote();
+  assert.equal(P('A').alive, false);
+  assert.equal(P('N').alive, false);
+});
+
+test('Dorfnutte: schläft beim Werwolf → stirbt (abschaltbar)', async () => {
+  let s = await setup({ W: 'werwolf', N: 'dorfnutte', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner' });
+  await s.act('N', 'dorfnutte', { target: s.id('W') });
+  await s.act('W', 'werwolf', { target: s.id('B') });
+  await s.startVote();
+  assert.equal(s.P('N').alive, false);
+
+  s = await setup({ W: 'werwolf', N: 'dorfnutte', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner' }, { harlotDiesAtWolf: false });
+  await s.act('N', 'dorfnutte', { target: s.id('W') });
+  await s.act('W', 'werwolf', { target: s.id('B') });
+  await s.startVote();
+  assert.equal(s.P('N').alive, true);
+});
+
+test('Dorfnutte zuhause wird gefressen', async () => {
+  const { P, act, id, startVote } = await setup({ W: 'werwolf', N: 'dorfnutte', A: 'dorfbewohner', B: 'dorfbewohner' });
+  await act('N', 'dorfnutte', { target: id('N') });
+  await act('W', 'werwolf', { target: id('N') });
+  await startVote();
+  assert.equal(P('N').alive, false);
+});
+
+test('Hexe heilt und vergiftet – jeder Trank nur einmal', async () => {
+  const { g, P, act, id, startVote, voteAll } = await setup({
+    W1: 'werwolf', W2: 'werwolf', H: 'hexe', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner', D: 'dorfbewohner',
+  });
+  await act('W1', 'werwolf', { target: id('A') });
+  await act('W2', 'werwolf', { target: id('A') });
+  await act('H', 'hexe', { heal: true, poison: id('W1') });
+  await startVote();
+  assert.equal(P('A').alive, true);
+  assert.equal(P('W1').alive, false);
+  assert.deepEqual(g.potions, { heal: false, poison: false });
+  await voteAll({ W2: null, H: null, A: null, B: null, C: null, D: null });
+  await act('W2', 'werwolf', { target: id('B') });
+  await act('H', 'hexe', { heal: true, poison: id('W2') }); // wirkungslos
+  await startVote();
+  assert.equal(P('B').alive, false);
+  assert.equal(P('W2').alive, true);
+});
+
+test('Amor: Verliebte sterben gemeinsam vor Kummer', async () => {
+  const { g, P, act, id, startVote } = await setup({ W: 'werwolf', Am: 'amor', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner' });
+  await act('Am', 'amor', { targets: [id('A'), id('B')] });
+  await act('A', 'lovers', { confirm: true });
+  await act('B', 'lovers', { confirm: true });
+  await act('W', 'werwolf', { target: id('A') });
+  await startVote();
+  assert.equal(P('A').alive, false);
+  assert.equal(P('B').alive, false);
+  assert.ok(g.log.some((l) => l.text.includes('Kummer')));
+});
+
+test('Gemischtes Liebespaar gewinnt als letzte Überlebende', async () => {
+  const { g, act, id, startVote, voteAll } = await setup({ W: 'werwolf', Am: 'amor', A: 'dorfbewohner', B: 'dorfbewohner' });
+  await act('Am', 'amor', { targets: [id('W'), id('A')] });
+  await act('W', 'lovers', { confirm: true });
+  await act('A', 'lovers', { confirm: true });
+  await act('W', 'werwolf', { target: id('Am') });
+  await startVote();
+  await voteAll({ W: 'B', A: 'B', B: 'W' });
+  await until(() => g.phase === 'end', 'end');
+  assert.equal(g.winner.team, 'lovers');
+});
+
+test('Jäger nimmt beim Hängen jemanden mit', async () => {
+  const { g, P, act, id, startVote, voteAll } = await setup({
+    W: 'werwolf', J: 'jaeger', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner',
+  });
+  await act('W', 'werwolf', { target: id('A') });
+  await startVote();
+  await voteAll({ W: 'J', J: 'W', B: 'J', C: 'J' });
+  await act('J', 'jaeger', { target: id('W') });
+  await until(() => g.phase === 'end', 'end');
+  assert.equal(P('J').alive, false);
+  assert.equal(P('W').alive, false);
+  assert.equal(g.winner.team, 'village');
+});
+
+test('Narr gewinnt, wenn er gehängt wird', async () => {
+  const { g, act, id, startVote, voteAll } = await setup({ W: 'werwolf', N: 'narr', A: 'dorfbewohner', B: 'dorfbewohner' });
+  await act('W', 'werwolf', { target: id('A') });
+  await startVote();
+  await voteAll({ W: 'N', N: 'B', B: 'N' });
+  await until(() => g.phase === 'end', 'end');
+  assert.equal(g.winner.team, 'narr');
+});
+
+test('Gleichstand → Stichwahl → erneuter Gleichstand: niemand stirbt', async () => {
+  const { g, act, id, step, startVote, voteAll } = await setup({
+    W: 'werwolf', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner', D: 'dorfbewohner',
+  });
+  await act('W', 'werwolf', { target: id('A') });
+  await startVote();
+  await voteAll({ W: 'B', B: 'C', C: 'B', D: 'C' });
+  await until(() => step() === 'vote' && g.current.data.round === 2, 'stichwahl');
+  assert.deepEqual([...g.current.data.candidates].sort(), [id('B'), id('C')].sort());
+  await voteAll({ W: 'B', B: 'C', C: 'B', D: 'C' });
+  await until(() => g.phase === 'night' && g.nightNum === 2, 'nacht 2');
+  assert.equal(g.alive().length, 4);
+});
+
+test('Tote Seherin: Schritt wird trotzdem simuliert (kein Timing-Leak)', async () => {
+  const { g, P, act, id, startVote, voteAll } = await setup({
+    W: 'werwolf', S: 'seherin', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner',
+  });
+  await act('S', 'seherin', { target: id('W') });
+  assert.equal(g.current.data.result.role, 'werwolf');
+  assert.equal(P('S').known[id('W')], 'werwolf');
+  await act('S', 'seherin', { confirm: true });
+  await act('W', 'werwolf', { target: id('S') });
+  await startVote();
+  await voteAll({ W: 'A', A: null, B: null, C: null });
+  await until(() => g.phase === 'night' && g.nightNum === 2 && g.step === 'seherin', 'fake seer');
+  assert.equal(g.current, null, 'niemand muss handeln');
+});
+
+test('Sichtbarkeit: Wölfe kennen sich, Dorfbewohner nicht', async () => {
+  const { g, P } = await setup({ W1: 'werwolf', W2: 'werwolf', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner' });
+  const wolfView = g.viewFor(P('W1'));
+  assert.equal(wolfView.players.find((p) => p.name === 'W2').role, 'werwolf');
+  assert.equal(wolfView.players.find((p) => p.name === 'A').role, null);
+  const vView = g.viewFor(P('A'));
+  assert.equal(vView.players.find((p) => p.name === 'W1').role, null);
+  assert.equal(vView.you.role.key, 'dorfbewohner');
+  assert.ok(!JSON.stringify(vView).includes('"token"'), 'keine Tokens in der Ansicht');
+});
+
+test('Zurück zur Lobby bricht das laufende Spiel ab', async () => {
+  const { g } = await setup({ W: 'werwolf', A: 'dorfbewohner', B: 'dorfbewohner' });
+  await until(() => g.phase === 'night', 'night');
+  g.hostCommand(g.players[0], 'lobby');
+  assert.equal(g.phase, 'lobby');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(g.phase, 'lobby');
+  assert.ok(g.players.every((p) => p.role === null));
+});

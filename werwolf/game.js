@@ -1,0 +1,1020 @@
+'use strict';
+
+const crypto = require('crypto');
+
+// ---------------------------------------------------------------------------
+// Rollen
+// ---------------------------------------------------------------------------
+
+const ROLES = {
+  werwolf: {
+    name: 'Werwolf', plural: 'Werwölfe', icon: '🐺', team: 'wolf', unique: false,
+    desc: 'Jede Nacht wählt ihr Werwölfe gemeinsam ein Opfer. Ihr gewinnt, wenn alle anderen tot sind. Tagsüber tarnt ihr euch als harmlose Dorfbewohner.',
+  },
+  seherin: {
+    name: 'Seherin', plural: 'Seherin', icon: '🔮', team: 'village', unique: true,
+    desc: 'Jede Nacht darfst du die wahre Rolle eines Mitspielers sehen. Nutze dein Wissen weise – ohne dich zu verraten.',
+  },
+  hexe: {
+    name: 'Hexe', plural: 'Hexe', icon: '🧪', team: 'village', unique: true,
+    desc: 'Du erfährst nachts das Opfer der Werwölfe. Du hast einen Heiltrank (rettet das Opfer) und einen Gifttrank (tötet einen Spieler) – jeden nur einmal im ganzen Spiel.',
+  },
+  amor: {
+    name: 'Amor', plural: 'Amor', icon: '💘', team: 'village', unique: true,
+    desc: 'In der ersten Nacht verliebst du zwei Spieler ineinander (du darfst dich selbst wählen). Stirbt einer der Verliebten, stirbt der andere vor Kummer.',
+  },
+  jaeger: {
+    name: 'Jäger', plural: 'Jäger', icon: '🏹', team: 'village', unique: true,
+    desc: 'Wenn du stirbst – egal ob nachts oder am Tag – nimmst du mit deinem letzten Schuss einen Spieler deiner Wahl mit in den Tod.',
+  },
+  narr: {
+    name: 'Narr', plural: 'Narr', icon: '🃏', team: 'narr', unique: true,
+    desc: 'Du gewinnst ganz allein, wenn das Dorf dich am Tag hängt! Benimm dich also möglichst verdächtig – aber nicht zu offensichtlich.',
+  },
+  dorfnutte: {
+    name: 'Dorfnutte', plural: 'Dorfnutte', icon: '💋', team: 'village', unique: true,
+    desc: 'Jede Nacht schläfst du bei einem anderen Spieler (oder bleibst zuhause). Greifen die Werwölfe dein Haus an, während du weg bist, überlebst du. Schläfst du aber beim Opfer der Werwölfe – oder bei einem Werwolf – stirbst du.',
+  },
+  dorfbewohner: {
+    name: 'Dorfbewohner', plural: 'Dorfbewohner', icon: '🧑‍🌾', team: 'village', unique: false,
+    desc: 'Du hast keine besondere Fähigkeit, aber deine Stimme zählt! Finde am Tag heraus, wer die Werwölfe sind, und hänge sie.',
+  },
+};
+
+const ROLE_ORDER = ['werwolf', 'seherin', 'hexe', 'amor', 'jaeger', 'narr', 'dorfnutte', 'dorfbewohner'];
+const SPECIAL_ROLES = ROLE_ORDER.filter((r) => r !== 'dorfbewohner');
+const MIN_PLAYERS = 3;
+const MAX_PLAYERS = 30;
+
+const STEP_LABEL = {
+  ready: 'Alle schauen sich ihre Rolle an',
+  intro: 'Die Nacht bricht herein',
+  amor: 'Amor ist wach',
+  lovers: 'Die Verliebten sind wach',
+  seherin: 'Die Seherin ist wach',
+  dorfnutte: 'Die Dorfnutte ist wach',
+  werwolf: 'Die Werwölfe sind wach',
+  hexe: 'Die Hexe ist wach',
+  morning: 'Das Dorf erwacht',
+  discussion: 'Diskussion',
+  vote: 'Abstimmung',
+  jaeger: 'Der Jäger zielt',
+};
+
+function suggestRoles(n) {
+  return {
+    werwolf: n <= 5 ? 1 : n <= 8 ? 2 : n <= 12 ? 3 : n <= 17 ? 4 : 5,
+    seherin: n >= 3 ? 1 : 0,
+    hexe: n >= 5 ? 1 : 0,
+    amor: n >= 6 ? 1 : 0,
+    jaeger: n >= 7 ? 1 : 0,
+    dorfnutte: n >= 8 ? 1 : 0,
+    narr: n >= 9 ? 1 : 0,
+  };
+}
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function randInt(min, max) {
+  return min + crypto.randomInt(max - min + 1);
+}
+
+/** Meiste Stimmen; bei Gleichstand alle Spitzenreiter. */
+function tally(values) {
+  const counts = new Map();
+  for (const v of values) if (v != null) counts.set(v, (counts.get(v) || 0) + 1);
+  let max = 0;
+  for (const c of counts.values()) max = Math.max(max, c);
+  const top = [...counts].filter(([, c]) => c === max && max > 0).map(([v]) => v);
+  return { counts, max, top };
+}
+
+function newId() {
+  return crypto.randomBytes(6).toString('hex');
+}
+
+// ---------------------------------------------------------------------------
+// Spiel
+// ---------------------------------------------------------------------------
+
+class Game {
+  /**
+   * @param {string} code Raumcode
+   * @param {object} opts
+   * @param {(player, event, payload) => void} opts.send  sendet an einen Spieler
+   * @param {number} opts.speed  Faktor für alle Wartezeiten (Tests: 0)
+   */
+  constructor(code, opts = {}) {
+    this.code = code;
+    this.send = opts.send || (() => {});
+    this.speed = opts.speed ?? 1;
+    this.players = [];
+    this.hostId = null;
+    this.settings = {
+      roles: suggestRoles(0),
+      autoRoles: true,
+      revealRoles: true,
+      deadSeeAll: true,
+      harlotDiesAtWolf: true,
+    };
+    this.narrationSeq = 0;
+    this.stepSeq = 0;
+    this.timers = new Set();
+    this.runId = 0;
+    this.lastActivity = Date.now();
+    this.resetState();
+  }
+
+  resetState() {
+    this.runId++;
+    this.clearTimers();
+    this.phase = 'lobby';
+    this.step = null;
+    this.nightNum = 0;
+    this.dayNum = 0;
+    this.narration = null;
+    this.log = [];
+    this.current = null;
+    this.ns = null;
+    this.potions = { heal: true, poison: true };
+    this.winner = null;
+    this.lovers = null;
+    this.lastVote = null;
+  }
+
+  // ----- Hilfsfunktionen ---------------------------------------------------
+
+  player(id) {
+    return this.players.find((p) => p.id === id) || null;
+  }
+
+  byToken(token) {
+    return this.players.find((p) => p.token === token) || null;
+  }
+
+  alive() {
+    return this.players.filter((p) => p.alive);
+  }
+
+  aliveWithRole(role) {
+    return this.players.filter((p) => p.alive && p.role === role);
+  }
+
+  roleInGame(role) {
+    return this.players.some((p) => p.role === role);
+  }
+
+  teamOf(p) {
+    return ROLES[p.role] ? ROLES[p.role].team : 'village';
+  }
+
+  touch() {
+    this.lastActivity = Date.now();
+  }
+
+  sleep(ms) {
+    const run = this.runId;
+    return new Promise((resolve) => {
+      const t = setTimeout(() => {
+        this.timers.delete(t);
+        if (run === this.runId) resolve();
+      }, ms * this.speed);
+      this.timers.add(t);
+    });
+  }
+
+  setTimer(fn, ms) {
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      fn();
+    }, ms * this.speed);
+    this.timers.add(t);
+    return t;
+  }
+
+  clearTimer(t) {
+    if (t) {
+      clearTimeout(t);
+      this.timers.delete(t);
+    }
+  }
+
+  clearTimers() {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+  }
+
+  broadcast() {
+    if (this._bcPending) return;
+    this._bcPending = true;
+    setImmediate(() => {
+      this._bcPending = false;
+      for (const p of this.players) if (p.socketId) this.send(p, 'state', this.viewFor(p));
+    });
+  }
+
+  addLog(text, kind = 'info') {
+    this.log.push({ text, kind, day: this.dayNum, night: this.nightNum });
+  }
+
+  async narrate(text, pause = 1500) {
+    this.narration = { id: ++this.narrationSeq, text };
+    for (const p of this.players) if (p.socketId) this.send(p, 'narrate', this.narration);
+    this.broadcast();
+    // Grobe Schätzung, wie lange die Sprachausgabe braucht (~13 Zeichen/s)
+    await this.sleep(text.length * 75 + pause);
+  }
+
+  /**
+   * Wartet, bis ein Schritt abgeschlossen ist. Die Spieler in `actors`
+   * bekommen eine Aufgabe angezeigt; Aktionen landen in `onAction`.
+   */
+  waitFor(step, actors, { data = {}, onAction, onSkip } = {}) {
+    return new Promise((resolve) => {
+      const cur = {
+        step,
+        key: `${step}-${this.nightNum}-${this.dayNum}-${++this.stepSeq}`,
+        actors,
+        data,
+        done: new Set(),
+        timer: null,
+        onAction,
+        onSkip: onSkip || ((c) => c.finish()),
+        finish: (result) => {
+          if (this.current !== cur) return;
+          this.clearTimer(cur.timer);
+          this.current = null;
+          this.broadcast();
+          resolve(result);
+        },
+      };
+      this.current = cur;
+      this.step = step;
+      this.broadcast();
+    });
+  }
+
+  /** Simuliert einen Schritt, dessen Rolle tot ist – damit niemand es am Timing merkt. */
+  async fakeStep(step) {
+    this.step = step;
+    this.broadcast();
+    await this.sleep(randInt(6000, 12000));
+  }
+
+  // ----- Lobby -------------------------------------------------------------
+
+  addPlayer(name) {
+    const p = {
+      id: newId(),
+      token: crypto.randomBytes(16).toString('hex'),
+      name,
+      socketId: null,
+      connected: false,
+      role: null,
+      alive: true,
+      lover: null,
+      known: {},
+    };
+    this.players.push(p);
+    if (!this.hostId) this.hostId = p.id;
+    this.updateAutoRoles();
+    this.touch();
+    this.broadcast();
+    return p;
+  }
+
+  removePlayer(id) {
+    this.players = this.players.filter((p) => p.id !== id);
+    if (this.hostId === id) this.pickNewHost();
+    this.updateAutoRoles();
+    this.broadcast();
+  }
+
+  pickNewHost() {
+    const next = this.players.find((p) => p.connected) || this.players[0];
+    this.hostId = next ? next.id : null;
+  }
+
+  setConnected(p, connected) {
+    p.connected = connected;
+    this.touch();
+    if (!connected && p.id === this.hostId) {
+      // Host weg? Nach kurzer Zeit übernimmt jemand anderes.
+      setTimeout(() => {
+        const host = this.player(this.hostId);
+        if (host && !host.connected && this.players.some((x) => x.connected)) {
+          this.hostId = this.players.find((x) => x.connected).id;
+          this.broadcast();
+        }
+      }, 20000);
+    }
+    this.broadcast();
+  }
+
+  updateAutoRoles() {
+    if (this.phase === 'lobby' && this.settings.autoRoles) {
+      this.settings.roles = suggestRoles(this.players.length);
+    }
+  }
+
+  nameTaken(name) {
+    const n = name.toLowerCase();
+    return this.players.some((p) => p.name.toLowerCase() === n);
+  }
+
+  validateStart() {
+    const n = this.players.length;
+    if (n < MIN_PLAYERS) return `Mindestens ${MIN_PLAYERS} Spieler nötig.`;
+    const r = this.settings.roles;
+    if (!r.werwolf || r.werwolf < 1) return 'Es braucht mindestens einen Werwolf.';
+    const special = SPECIAL_ROLES.reduce((s, k) => s + (r[k] || 0), 0);
+    if (special > n) return `Zu viele Rollen (${special}) für ${n} Spieler.`;
+    if (r.werwolf >= n - r.werwolf) return 'Zu viele Werwölfe – sie müssen in der Unterzahl sein.';
+    return null;
+  }
+
+  // ----- Host-Befehle ------------------------------------------------------
+
+  hostCommand(player, cmd, args = {}) {
+    if (player.id !== this.hostId) return { error: 'Nur der Host darf das.' };
+    this.touch();
+    switch (cmd) {
+      case 'settings': {
+        if (this.phase !== 'lobby') return { error: 'Spiel läuft bereits.' };
+        const s = this.settings;
+        if (args.roles) {
+          for (const k of SPECIAL_ROLES) {
+            if (args.roles[k] == null) continue;
+            const max = ROLES[k].unique ? 1 : Math.max(1, this.players.length - 1);
+            s.roles[k] = Math.max(0, Math.min(max, Math.floor(Number(args.roles[k]) || 0)));
+          }
+          s.autoRoles = false;
+        }
+        for (const k of ['revealRoles', 'deadSeeAll', 'harlotDiesAtWolf']) {
+          if (typeof args[k] === 'boolean') s[k] = args[k];
+        }
+        if (args.autoRoles === true) {
+          s.autoRoles = true;
+          this.updateAutoRoles();
+        }
+        this.broadcast();
+        return { ok: true };
+      }
+      case 'kick': {
+        if (this.phase !== 'lobby') return { error: 'Nur in der Lobby möglich.' };
+        const p = this.player(args.id);
+        if (!p || p.id === player.id) return { error: 'Ungültig.' };
+        if (p.socketId) this.send(p, 'kicked', {});
+        this.removePlayer(p.id);
+        return { ok: true };
+      }
+      case 'makeHost': {
+        const p = this.player(args.id);
+        if (!p) return { error: 'Ungültig.' };
+        this.hostId = p.id;
+        this.broadcast();
+        return { ok: true };
+      }
+      case 'start': {
+        if (this.phase !== 'lobby') return { error: 'Spiel läuft bereits.' };
+        const err = this.validateStart();
+        if (err) return { error: err };
+        this.start();
+        return { ok: true };
+      }
+      case 'skip': {
+        if (!this.current) return { error: 'Gerade gibt es nichts zu überspringen.' };
+        this.current.onSkip(this.current);
+        return { ok: true };
+      }
+      case 'startVote': {
+        if (this.current && this.current.step === 'discussion') this.current.finish();
+        return { ok: true };
+      }
+      case 'endVote': {
+        if (this.current && this.current.step === 'vote') this.current.onSkip(this.current);
+        return { ok: true };
+      }
+      case 'lobby': {
+        this.resetState();
+        for (const p of this.players) {
+          p.role = null;
+          p.alive = true;
+          p.lover = null;
+          p.known = {};
+        }
+        this.updateAutoRoles();
+        this.broadcast();
+        return { ok: true };
+      }
+      default:
+        return { error: 'Unbekannter Befehl.' };
+    }
+  }
+
+  // ----- Spielablauf -------------------------------------------------------
+
+  start() {
+    this.resetState();
+    const r = this.settings.roles;
+    const deck = [];
+    for (const k of SPECIAL_ROLES) for (let i = 0; i < (r[k] || 0); i++) deck.push(k);
+    while (deck.length < this.players.length) deck.push('dorfbewohner');
+    shuffle(deck);
+    this.players.forEach((p, i) => {
+      p.role = deck[i];
+      p.alive = true;
+      p.lover = null;
+      p.known = {};
+    });
+    this.roleSetup = {};
+    for (const p of this.players) this.roleSetup[p.role] = (this.roleSetup[p.role] || 0) + 1;
+    this.phase = 'reveal';
+    this.run().catch((e) => console.error('[werwolf] Spielfehler', e));
+  }
+
+  async run() {
+    const run = this.runId;
+    await this.waitFor('ready', this.players.map((p) => p.id), {
+      onAction: (p, a, cur) => {
+        if (!a.ready) return;
+        cur.done.add(p.id);
+        if (cur.done.size >= cur.actors.length) cur.finish();
+        else this.broadcast();
+      },
+    });
+    while (run === this.runId && !this.winner) {
+      await this.night();
+      if (run !== this.runId || this.winner) return;
+      await this.day();
+    }
+  }
+
+  async night() {
+    this.nightNum++;
+    this.phase = 'night';
+    this.step = 'intro';
+    this.ns = { harlotAt: null, wolfTarget: null, healed: false, poisoned: null };
+    await this.narrate(
+      this.nightNum === 1
+        ? 'Die Nacht senkt sich über das Dorf. Alle schließen die Augen.'
+        : `Es wird Nacht. ${this.nightNum}. Nacht. Alle schließen die Augen.`,
+      2500,
+    );
+
+    if (this.nightNum === 1 && this.roleInGame('amor')) {
+      await this.stepAmor();
+      await this.stepLovers();
+    }
+    if (this.roleInGame('seherin')) await this.stepSeer();
+    if (this.roleInGame('dorfnutte')) await this.stepHarlot();
+    await this.stepWolves();
+    if (this.roleInGame('hexe')) await this.stepWitch();
+  }
+
+  async stepAmor() {
+    await this.narrate('Amor erwacht. Wähle zwei Menschen, die sich unsterblich ineinander verlieben sollen.');
+    const amor = this.aliveWithRole('amor')[0];
+    if (!amor || this.alive().length < 2) {
+      await this.fakeStep('amor');
+    } else {
+      await this.waitFor('amor', [amor.id], {
+        onAction: (p, a, cur) => {
+          const t = Array.isArray(a.targets) ? [...new Set(a.targets)] : [];
+          if (t.length !== 2) return;
+          const [x, y] = t.map((id) => this.player(id));
+          if (!x || !y || !x.alive || !y.alive) return;
+          x.lover = y.id;
+          y.lover = x.id;
+          this.lovers = [x.id, y.id];
+          cur.finish();
+        },
+      });
+    }
+    await this.narrate('Amor schläft wieder ein.');
+  }
+
+  async stepLovers() {
+    await this.narrate('Ich berühre nun die beiden Verliebten. Sie öffnen die Augen und erkennen einander.');
+    const lovers = (this.lovers || []).map((id) => this.player(id)).filter((p) => p && p.alive);
+    if (lovers.length !== 2) {
+      await this.fakeStep('lovers');
+    } else {
+      await this.waitFor('lovers', lovers.map((p) => p.id), {
+        onAction: (p, a, cur) => {
+          if (!a.confirm) return;
+          cur.done.add(p.id);
+          if (cur.done.size >= cur.actors.length) cur.finish();
+          else this.broadcast();
+        },
+      });
+    }
+    await this.narrate('Die Verliebten schlafen wieder ein.');
+  }
+
+  async stepSeer() {
+    await this.narrate('Die Seherin erwacht. Wessen wahre Rolle möchtest du heute Nacht sehen?');
+    const seer = this.aliveWithRole('seherin')[0];
+    if (!seer) {
+      await this.fakeStep('seherin');
+    } else {
+      await this.waitFor('seherin', [seer.id], {
+        data: { result: null },
+        onAction: (p, a, cur) => {
+          if (cur.data.result) {
+            if (a.confirm) cur.finish();
+            return;
+          }
+          const t = this.player(a.target);
+          if (!t || !t.alive || t.id === p.id) return;
+          cur.data.result = { id: t.id, name: t.name, role: t.role };
+          p.known[t.id] = t.role;
+          this.broadcast();
+        },
+      });
+    }
+    await this.narrate('Die Seherin schläft wieder ein.');
+  }
+
+  async stepHarlot() {
+    await this.narrate('Die Dorfnutte erwacht und schleicht durch das Dorf. Bei wem verbringt sie heute die Nacht?');
+    const harlot = this.aliveWithRole('dorfnutte')[0];
+    if (!harlot) {
+      await this.fakeStep('dorfnutte');
+    } else {
+      await this.waitFor('dorfnutte', [harlot.id], {
+        onAction: (p, a, cur) => {
+          const t = this.player(a.target);
+          if (!t || !t.alive) return;
+          this.ns.harlotAt = t.id;
+          cur.finish();
+        },
+        onSkip: (cur) => {
+          this.ns.harlotAt = harlot.id;
+          cur.finish();
+        },
+      });
+    }
+    await this.narrate('Die Dorfnutte schläft ein.');
+  }
+
+  async stepWolves() {
+    await this.narrate('Die Werwölfe erwachen und erkennen einander. Sucht euch gemeinsam ein Opfer aus.');
+    const wolves = this.aliveWithRole('werwolf');
+    const targets = this.alive().filter((p) => p.role !== 'werwolf').map((p) => p.id);
+    if (!wolves.length || !targets.length) {
+      await this.fakeStep('werwolf');
+    } else {
+      const pick = (votes) => {
+        const { top } = tally(Object.values(votes));
+        return top.length ? top[crypto.randomInt(top.length)] : null;
+      };
+      const target = await this.waitFor('werwolf', wolves.map((p) => p.id), {
+        data: { votes: {}, deadline: null },
+        onAction: (p, a, cur) => {
+          if (!targets.includes(a.target)) return;
+          cur.data.votes[p.id] = a.target;
+          const votes = cur.actors.map((id) => cur.data.votes[id]);
+          this.clearTimer(cur.timer);
+          cur.timer = null;
+          cur.data.deadline = null;
+          if (votes.some((v) => v == null)) {
+            // noch nicht alle haben gewählt
+          } else if (votes.every((v) => v === votes[0])) {
+            cur.data.agreed = true;
+            cur.timer = this.setTimer(() => cur.finish(votes[0]), 2000);
+          } else {
+            // Uneinig: nach 30 s entscheidet die Mehrheit (bei Gleichstand der Zufall)
+            cur.data.agreed = false;
+            cur.data.deadline = Date.now() + 30000 * this.speed;
+            cur.timer = this.setTimer(() => cur.finish(pick(cur.data.votes)), 30000);
+          }
+          this.broadcast();
+        },
+        onSkip: (cur) => cur.finish(pick(cur.data.votes)),
+      });
+      this.ns.wolfTarget = target || null;
+    }
+    await this.narrate('Die Werwölfe sind satt und schlafen wieder ein.');
+  }
+
+  async stepWitch() {
+    await this.narrate('Die Hexe erwacht. Ich zeige ihr das Opfer der Werwölfe. Will sie es mit ihrem Heiltrank retten – oder jemanden vergiften?');
+    const witch = this.aliveWithRole('hexe')[0];
+    if (!witch) {
+      await this.fakeStep('hexe');
+    } else {
+      const victim = this.ns.wolfTarget ? this.player(this.ns.wolfTarget) : null;
+      await this.waitFor('hexe', [witch.id], {
+        data: { victim: victim ? { id: victim.id, name: victim.name } : null },
+        onAction: (p, a, cur) => {
+          if (a.heal && this.potions.heal && victim) {
+            this.potions.heal = false;
+            this.ns.healed = true;
+          }
+          const t = a.poison ? this.player(a.poison) : null;
+          if (t && t.alive && this.potions.poison) {
+            this.potions.poison = false;
+            this.ns.poisoned = t.id;
+          }
+          cur.finish();
+        },
+      });
+    }
+    await this.narrate('Die Hexe schläft wieder ein.');
+  }
+
+  /** Wer stirbt in dieser Nacht? */
+  resolveNight() {
+    const ns = this.ns;
+    const deaths = [];
+    const harlot = this.aliveWithRole('dorfnutte')[0] || null;
+    const away = harlot && ns.harlotAt && ns.harlotAt !== harlot.id;
+
+    if (ns.wolfTarget && !ns.healed) {
+      const harlotNotHome = harlot && ns.wolfTarget === harlot.id && away;
+      if (!harlotNotHome) deaths.push(ns.wolfTarget);
+      if (harlot && away && ns.harlotAt === ns.wolfTarget) deaths.push(harlot.id);
+    }
+    if (harlot && away && this.settings.harlotDiesAtWolf) {
+      const host = this.player(ns.harlotAt);
+      if (host && host.role === 'werwolf') deaths.push(harlot.id);
+    }
+    if (ns.poisoned) deaths.push(ns.poisoned);
+    return [...new Set(deaths)];
+  }
+
+  async day() {
+    this.dayNum = this.nightNum;
+    this.phase = 'day';
+    this.step = 'morning';
+    const deaths = this.resolveNight();
+    await this.narrate('Die Sonne geht auf. Das ganze Dorf erwacht und öffnet die Augen.');
+    if (!deaths.length) {
+      this.addLog(`Nacht ${this.nightNum}: Niemand ist gestorben.`);
+      await this.narrate('Wie durch ein Wunder ist in dieser Nacht niemand gestorben.');
+    } else {
+      await this.killPlayers(deaths, 'night');
+    }
+    if (await this.checkWin()) return;
+
+    this.step = 'discussion';
+    await this.narrate('Diskutiert jetzt: Wer von euch ist ein Werwolf? Wenn ihr bereit seid, startet der Host die Abstimmung.', 500);
+    await this.waitFor('discussion', []);
+    await this.voteRound(null, 1);
+    if (this.winner) return;
+    await this.checkWin();
+  }
+
+  async voteRound(candidates, round) {
+    const voters = this.alive().map((p) => p.id);
+    const allowed = candidates || voters;
+    if (round === 1) {
+      await this.narrate('Die Abstimmung beginnt. Wer soll heute gehängt werden? Stimmt jetzt auf euren Handys ab.', 300);
+    } else {
+      const names = allowed.map((id) => this.player(id).name).join(' und ');
+      await this.narrate(`Gleichstand! Es gibt eine Stichwahl zwischen ${names}.`, 300);
+    }
+    const votes = await this.waitFor('vote', voters, {
+      data: { votes: {}, candidates: allowed, round },
+      onAction: (p, a, cur) => {
+        const target = a.target === null ? 'none' : a.target;
+        if (target !== 'none' && !cur.data.candidates.includes(target)) return;
+        if (target === p.id && round === 1) return; // in der ersten Runde nicht für sich selbst
+        cur.data.votes[p.id] = target;
+        this.clearTimer(cur.timer);
+        cur.timer = null;
+        cur.data.closing = null;
+        if (cur.actors.every((id) => cur.data.votes[id] != null)) {
+          // Alle haben abgestimmt – kurze Bedenkzeit, Stimmen können noch geändert werden
+          cur.data.closing = Date.now() + 4000 * this.speed;
+          cur.timer = this.setTimer(() => cur.finish(cur.data.votes), 4000);
+        }
+        this.broadcast();
+      },
+      onSkip: (cur) => cur.finish(cur.data.votes),
+    });
+
+    this.lastVote = { votes: { ...votes }, candidates: allowed, round };
+    const { top, max } = tally(Object.values(votes).filter((v) => v !== 'none'));
+    if (!top.length) {
+      this.addLog(`Tag ${this.dayNum}: Niemand wurde gehängt.`);
+      await this.narrate('Das Dorf konnte sich nicht entscheiden. Heute wird niemand gehängt.');
+      return;
+    }
+    if (top.length > 1) {
+      if (round === 1) return this.voteRound(top, 2);
+      this.addLog(`Tag ${this.dayNum}: Erneuter Gleichstand – niemand wurde gehängt.`);
+      await this.narrate('Wieder Gleichstand. Heute wird niemand gehängt.');
+      return;
+    }
+    const victim = this.player(top[0]);
+    await this.narrate(`Das Dorf hat entschieden. Mit ${max} ${max === 1 ? 'Stimme' : 'Stimmen'} wird ${victim.name} gehängt.`);
+    if (victim.role === 'narr') {
+      victim.alive = false;
+      this.addLog(`Tag ${this.dayNum}: ${victim.name} wurde gehängt – und war der Narr!`, 'death');
+      await this.endGame({
+        team: 'narr',
+        title: 'Der Narr gewinnt!',
+        text: `${victim.name} war der Narr – und genau das wollte er. Der Narr gewinnt das Spiel!`,
+        winners: [victim.id],
+      });
+      return;
+    }
+    await this.killPlayers([victim.id], 'lynch');
+  }
+
+  /** Tötet Spieler, inkl. Liebeskummer und Jäger-Schuss, und verkündet es. */
+  async killPlayers(ids, cause) {
+    const died = [];
+    const queue = ids.map((id) => ({ id, grief: null }));
+    while (queue.length) {
+      const { id, grief } = queue.shift();
+      const p = this.player(id);
+      if (!p || !p.alive) continue;
+      p.alive = false;
+      died.push({ p, grief });
+      if (p.lover) {
+        const l = this.player(p.lover);
+        if (l && l.alive && !queue.some((q) => q.id === l.id)) queue.push({ id: l.id, grief: p });
+      }
+    }
+
+    const reveal = (p) => (this.settings.revealRoles ? ` ${p.name} war ${ROLES[p.role].name}.` : '');
+    if (cause === 'night') {
+      const direct = died.filter((d) => !d.grief).length;
+      await this.narrate(direct === 1 ? 'In dieser Nacht gab es ein Opfer.' : `In dieser Nacht gab es ${direct} Opfer.`, 800);
+    }
+    for (const d of died) {
+      let text;
+      if (d.grief) text = `${d.p.name} stirbt vor Kummer um ${d.grief.name}.${reveal(d.p)}`;
+      else if (cause === 'night') text = `${d.p.name} wurde tot aufgefunden.${reveal(d.p)}`;
+      else if (cause === 'hunter') text = `${d.p.name} wurde vom Jäger erschossen.${reveal(d.p)}`;
+      else text = reveal(d.p).trim() || `${d.p.name} ist tot.`;
+      const when = cause === 'night' ? `Nacht ${this.nightNum}` : `Tag ${this.dayNum}`;
+      const how = d.grief ? 'starb vor Kummer' : cause === 'night' ? 'starb in der Nacht' : cause === 'hunter' ? 'wurde vom Jäger erschossen' : 'wurde gehängt';
+      this.addLog(`${when}: ${d.p.name} ${how}.`, 'death');
+      await this.narrate(text);
+    }
+
+    for (const d of died) {
+      if (d.p.role === 'jaeger') await this.stepHunter(d.p);
+    }
+  }
+
+  async stepHunter(hunter) {
+    const targets = this.alive().map((p) => p.id);
+    if (!targets.length) return;
+    const prev = this.step;
+    await this.narrate(`${hunter.name} war der Jäger und nimmt mit dem letzten Atemzug jemanden mit in den Tod.`);
+    const target = await this.waitFor('jaeger', [hunter.id], {
+      onAction: (p, a, cur) => {
+        if (a.target === null) return cur.finish(null);
+        if (targets.includes(a.target)) cur.finish(a.target);
+      },
+      onSkip: (cur) => cur.finish(null),
+    });
+    if (!target) {
+      await this.narrate('Der Jäger senkt sein Gewehr. Niemand wird erschossen.');
+    } else {
+      await this.narrate(`Ein Schuss hallt durch das Dorf!`, 800);
+      await this.killPlayers([target], 'hunter');
+    }
+    this.step = prev;
+  }
+
+  computeWinner() {
+    const alive = this.alive();
+    if (!alive.length) {
+      return { team: 'none', title: 'Niemand gewinnt', text: 'Das ganze Dorf ist ausgestorben. Niemand hat überlebt.', winners: [] };
+    }
+    const wolves = alive.filter((p) => p.role === 'werwolf');
+    const lovers = (this.lovers || []).map((id) => this.player(id));
+    if (
+      lovers.length === 2 && alive.length === 2 && lovers.every((l) => l.alive)
+      && (this.teamOf(lovers[0]) === 'wolf') !== (this.teamOf(lovers[1]) === 'wolf')
+    ) {
+      return {
+        team: 'lovers', title: 'Das Liebespaar gewinnt!',
+        text: `${lovers[0].name} und ${lovers[1].name} sind als Einzige übrig. Die Liebe hat gesiegt – das Liebespaar gewinnt!`,
+        winners: lovers.map((l) => l.id),
+      };
+    }
+    if (!wolves.length) {
+      return {
+        team: 'village', title: 'Das Dorf gewinnt!',
+        text: 'Alle Werwölfe sind tot. Das Dorf hat gewonnen!',
+        winners: this.players.filter((p) => this.teamOf(p) === 'village').map((p) => p.id),
+      };
+    }
+    if (wolves.length === alive.length) {
+      return {
+        team: 'wolf', title: 'Die Werwölfe gewinnen!',
+        text: 'Es ist niemand mehr übrig außer den Werwölfen. Die Werwölfe haben gewonnen!',
+        winners: this.players.filter((p) => p.role === 'werwolf').map((p) => p.id),
+      };
+    }
+    return null;
+  }
+
+  async checkWin() {
+    const w = this.computeWinner();
+    if (!w) return false;
+    await this.endGame(w);
+    return true;
+  }
+
+  async endGame(winner) {
+    this.winner = winner;
+    this.phase = 'end';
+    this.step = null;
+    this.current = null;
+    this.addLog(winner.title, 'win');
+    await this.narrate(winner.text, 0);
+  }
+
+  handleAction(player, action) {
+    const cur = this.current;
+    if (!cur || !action || action.step !== cur.step) return;
+    if (!cur.actors.includes(player.id)) return;
+    this.touch();
+    if (cur.onAction) cur.onAction(player, action, cur);
+  }
+
+  // ----- Sicht eines Spielers ----------------------------------------------
+
+  canSeeRole(viewer, target) {
+    if (this.phase === 'lobby') return false;
+    if (this.phase === 'end') return true;
+    if (viewer.id === target.id) return true;
+    if (!target.alive && this.settings.revealRoles) return true;
+    if (!viewer.alive && this.settings.deadSeeAll) return true;
+    if (viewer.role === 'werwolf' && target.role === 'werwolf') return true;
+    return false;
+  }
+
+  canSeeLover(viewer, target) {
+    if (!target.lover) return false;
+    if (this.phase === 'end') return true;
+    if (viewer.id === target.id || viewer.lover === target.id) return true;
+    if (viewer.role === 'amor') return true;
+    if (!viewer.alive && this.settings.deadSeeAll) return true;
+    return false;
+  }
+
+  promptFor(p) {
+    const c = this.current;
+    if (!c || !c.actors.includes(p.id)) return null;
+    const others = (pred = () => true) => this.alive().filter((x) => pred(x)).map((x) => x.id);
+    const base = { step: c.step, key: c.key, acted: c.done.has(p.id) };
+    switch (c.step) {
+      case 'ready':
+        return { ...base, kind: 'ready' };
+      case 'amor':
+        return {
+          ...base, kind: 'select', title: '💘 Wähle die Verliebten',
+          text: 'Wähle zwei Spieler, die sich ineinander verlieben. Du darfst dich auch selbst wählen.',
+          choices: others(), min: 2, max: 2, confirmLabel: 'Verlieben lassen',
+        };
+      case 'lovers': {
+        const partner = this.player(p.lover);
+        return {
+          ...base, kind: 'info', title: '💞 Du bist verliebt!',
+          text: `Amor hat dich und ${partner ? partner.name : '?'} ineinander verliebt. Stirbt einer von euch, stirbt der andere vor Kummer. Sind am Ende nur noch ihr beide übrig, gewinnt ihr gemeinsam.`,
+          confirmLabel: 'Verstanden',
+        };
+      }
+      case 'seherin': {
+        const r = c.data.result;
+        if (r) {
+          return {
+            ...base, kind: 'info', title: '🔮 Deine Vision',
+            text: `${r.name} ist ${ROLES[r.role].name} ${ROLES[r.role].icon}`,
+            confirmLabel: 'Wieder einschlafen',
+          };
+        }
+        return {
+          ...base, kind: 'select', title: '🔮 Wen willst du durchschauen?',
+          text: 'Wähle einen Spieler – du siehst seine wahre Rolle.',
+          choices: others((x) => x.id !== p.id), min: 1, max: 1, confirmLabel: 'Rolle ansehen',
+        };
+      }
+      case 'dorfnutte':
+        return {
+          ...base, kind: 'select', title: '💋 Wo schläfst du heute Nacht?',
+          text: 'Wähle, bei wem du übernachtest. Wählst du dich selbst, bleibst du zuhause.',
+          choices: others(), min: 1, max: 1, confirmLabel: 'Hier schlafe ich',
+        };
+      case 'werwolf': {
+        const votes = Object.entries(c.data.votes).map(([v, t]) => ({
+          voter: this.player(v).name, target: t, you: v === p.id,
+        }));
+        return {
+          ...base, kind: 'live', title: '🐺 Wen fresst ihr heute?',
+          text: 'Alle Werwölfe müssen sich auf ein Opfer einigen. Ihr seht die Wahl der anderen Wölfe.',
+          choices: others((x) => x.role !== 'werwolf'),
+          selected: c.data.votes[p.id] || null,
+          votes, agreed: !!c.data.agreed, deadline: c.data.deadline,
+          packSize: c.actors.length,
+        };
+      }
+      case 'hexe':
+        return {
+          ...base, kind: 'witch', title: '🧪 Deine Tränke',
+          victim: c.data.victim,
+          canHeal: this.potions.heal && !!c.data.victim,
+          hasHeal: this.potions.heal,
+          canPoison: this.potions.poison,
+          choices: others((x) => x.id !== p.id),
+        };
+      case 'jaeger':
+        return {
+          ...base, kind: 'select', title: '🏹 Dein letzter Schuss',
+          text: 'Du stirbst – aber nicht allein! Wen nimmst du mit in den Tod?',
+          choices: others(), min: 1, max: 1, confirmLabel: 'Schießen', allowNone: true, noneLabel: 'Niemanden erschießen',
+        };
+      case 'vote':
+        return {
+          ...base, kind: 'vote', title: c.data.round === 1 ? '⚖️ Wer soll gehängt werden?' : '⚖️ Stichwahl',
+          choices: c.data.candidates.filter((id) => id !== p.id || c.data.round > 1),
+          selected: c.data.votes[p.id] || null,
+        };
+      default:
+        return null;
+    }
+  }
+
+  viewFor(p) {
+    const c = this.current;
+    const isHost = p.id === this.hostId;
+    const roleInfo = p.role ? { key: p.role, ...ROLES[p.role] } : null;
+    const view = {
+      code: this.code,
+      phase: this.phase,
+      step: this.step,
+      stepLabel: STEP_LABEL[this.step] || null,
+      nightNum: this.nightNum,
+      dayNum: this.dayNum,
+      hostId: this.hostId,
+      settings: this.settings,
+      roleSetup: this.phase === 'lobby' ? null : this.roleSetup,
+      roles: ROLES,
+      roleOrder: ROLE_ORDER,
+      minPlayers: MIN_PLAYERS,
+      startError: this.phase === 'lobby' ? this.validateStart() : null,
+      narration: this.narration,
+      log: this.log.slice(-30),
+      winner: this.winner,
+      you: {
+        id: p.id,
+        name: p.name,
+        isHost,
+        alive: p.alive,
+        role: roleInfo,
+        lover: p.lover && this.player(p.lover) ? { id: p.lover, name: this.player(p.lover).name } : null,
+        pack: p.role === 'werwolf' ? this.players.filter((x) => x.role === 'werwolf' && x.id !== p.id).map((x) => x.name) : null,
+        potions: p.role === 'hexe' ? this.potions : null,
+      },
+      players: this.players.map((x) => {
+        const seeRole = this.canSeeRole(p, x);
+        const knownRole = !seeRole && p.known[x.id];
+        const role = seeRole ? x.role : knownRole || null;
+        return {
+          id: x.id,
+          name: x.name,
+          alive: x.alive,
+          connected: x.connected,
+          isHost: x.id === this.hostId,
+          isYou: x.id === p.id,
+          role,
+          lover: this.canSeeLover(p, x),
+          winner: this.winner ? this.winner.winners.includes(x.id) : false,
+        };
+      }),
+      prompt: this.promptFor(p),
+      readyCount: c && c.step === 'ready' ? c.done.size : null,
+      vote: null,
+      lastVote: null,
+      canSkip: isHost && !!c && c.step !== 'discussion' && c.step !== 'vote',
+    };
+    if (c && c.step === 'vote') {
+      view.vote = {
+        round: c.data.round,
+        candidates: c.data.candidates,
+        votes: c.data.votes,
+        voters: c.actors,
+        closing: c.data.closing || null,
+      };
+    }
+    if (this.lastVote && this.phase !== 'lobby') view.lastVote = this.lastVote;
+    return view;
+  }
+}
+
+module.exports = { Game, ROLES, ROLE_ORDER, SPECIAL_ROLES, suggestRoles, tally, MIN_PLAYERS, MAX_PLAYERS };
