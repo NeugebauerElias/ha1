@@ -51,15 +51,31 @@
       u.volume = 0;
       speechSynthesis.speak(u);
     },
+    seq: 0,
+    // Langsam und mit Kunstpausen: jeder Satz einzeln, danach kurz Stille
     speak(text) {
       if (!speakerOn() || !('speechSynthesis' in window)) return;
       speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'de-DE';
-      if (this.voice) u.voice = this.voice;
-      u.rate = 0.95;
-      u.pitch = 0.9;
-      speechSynthesis.speak(u);
+      const token = ++this.seq;
+      const parts = (text.match(/[^.!?…]+[.!?…]*/g) || [text]).map((x) => x.trim()).filter(Boolean);
+      const next = (i) => {
+        if (token !== this.seq || i >= parts.length) return;
+        const u = new SpeechSynthesisUtterance(parts[i]);
+        u.lang = 'de-DE';
+        if (this.voice) u.voice = this.voice;
+        u.rate = 0.82;
+        u.pitch = 0.85;
+        let done = false;
+        const go = () => {
+          if (done) return;
+          done = true;
+          setTimeout(() => next(i + 1), /[!?]$/.test(parts[i]) ? 650 : 450);
+        };
+        u.onend = go;
+        u.onerror = go;
+        speechSynthesis.speak(u);
+      };
+      next(0);
     },
   };
   if ('speechSynthesis' in window) {
@@ -711,7 +727,7 @@
       }
       case 'testVoice':
         if (!speakerOn()) store.set('ww_speaker', true);
-        speech.speak('Willkommen im Dorf. Ich bin euer Erzähler.');
+        speech.speak('Willkommen in unserem kleinen Dorf. Ich bin euer Erzähler. Und ich fürchte, nicht alle von euch werden diese Geschichte überleben.');
         render();
         break;
       case 'vibrate':

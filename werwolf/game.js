@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { say } = require('./narration');
 
 // ---------------------------------------------------------------------------
 // Rollen
@@ -232,8 +233,10 @@ class Game {
     this.narration = { id: ++this.narrationSeq, text };
     for (const p of this.players) if (p.socketId) this.send(p, 'narrate', this.narration);
     this.broadcast();
-    // Grobe Schätzung, wie lange die Sprachausgabe braucht (~13 Zeichen/s)
-    await this.sleep(text.length * 75 + pause);
+    // Grobe Schätzung, wie lange die (langsame) Sprachausgabe braucht:
+    // ~10,5 Zeichen/s plus eine kleine Kunstpause nach jedem Satz
+    const sentences = (text.match(/[.!?…]+/g) || []).length;
+    await this.sleep(text.length * 95 + sentences * 550 + pause);
   }
 
   /**
@@ -467,12 +470,7 @@ class Game {
     this.step = 'intro';
     this.news = null;
     this.ns = { harlotAt: null, wolfTarget: null, healed: false, poisoned: null };
-    await this.narrate(
-      this.nightNum === 1
-        ? 'Die Nacht senkt sich über das Dorf. Alle schließen die Augen.'
-        : `Es wird Nacht. ${this.nightNum}. Nacht. Alle schließen die Augen.`,
-      2500,
-    );
+    await this.narrate(this.nightNum === 1 ? say('nightFirst') : say('night', this.nightNum), 2500);
 
     if (this.nightNum === 1 && this.roleInGame('amor')) {
       await this.stepAmor();
@@ -485,7 +483,7 @@ class Game {
   }
 
   async stepAmor() {
-    await this.narrate('Amor erwacht. Wähle zwei Menschen, die sich unsterblich ineinander verlieben sollen.');
+    await this.narrate(say('amorWake'));
     const amor = this.aliveWithRole('amor')[0];
     if (!amor || this.alive().length < 2) {
       await this.fakeStep('amor');
@@ -503,11 +501,11 @@ class Game {
         },
       });
     }
-    await this.narrate('Amor schläft wieder ein.');
+    await this.narrate(say('amorSleep'));
   }
 
   async stepLovers() {
-    await this.narrate('Ich berühre nun die beiden Verliebten. Sie öffnen die Augen und erkennen einander.');
+    await this.narrate(say('loversWake'));
     const lovers = (this.lovers || []).map((id) => this.player(id)).filter((p) => p && p.alive);
     if (lovers.length !== 2) {
       await this.fakeStep('lovers');
@@ -521,11 +519,11 @@ class Game {
         },
       });
     }
-    await this.narrate('Die Verliebten schlafen wieder ein.');
+    await this.narrate(say('loversSleep'));
   }
 
   async stepSeer() {
-    await this.narrate('Die Seherin erwacht. Wessen wahre Rolle möchtest du heute Nacht sehen?');
+    await this.narrate(say('seerWake'));
     const seer = this.aliveWithRole('seherin')[0];
     if (!seer) {
       await this.fakeStep('seherin');
@@ -545,11 +543,11 @@ class Game {
         },
       });
     }
-    await this.narrate('Die Seherin schläft wieder ein.');
+    await this.narrate(say('seerSleep'));
   }
 
   async stepHarlot() {
-    await this.narrate('Die Dorfnutte erwacht und schleicht durch das Dorf. Bei wem verbringt sie heute die Nacht?');
+    await this.narrate(say('harlotWake'));
     const harlot = this.aliveWithRole('dorfnutte')[0];
     if (!harlot) {
       await this.fakeStep('dorfnutte');
@@ -567,11 +565,11 @@ class Game {
         },
       });
     }
-    await this.narrate('Die Dorfnutte schläft ein.');
+    await this.narrate(say('harlotSleep'));
   }
 
   async stepWolves() {
-    await this.narrate('Die Werwölfe erwachen und erkennen einander. Sucht euch gemeinsam ein Opfer aus.');
+    await this.narrate(say('wolvesWake'));
     const wolves = this.aliveWithRole('werwolf');
     const targets = this.alive().filter((p) => p.role !== 'werwolf').map((p) => p.id);
     if (!wolves.length || !targets.length) {
@@ -607,11 +605,11 @@ class Game {
       });
       this.ns.wolfTarget = target || null;
     }
-    await this.narrate('Die Werwölfe sind satt und schlafen wieder ein.');
+    await this.narrate(say('wolvesSleep'));
   }
 
   async stepWitch() {
-    await this.narrate('Die Hexe erwacht. Ich zeige ihr das Opfer der Werwölfe. Will sie es mit ihrem Heiltrank retten – oder jemanden vergiften?');
+    await this.narrate(say('witchWake'));
     const witch = this.aliveWithRole('hexe')[0];
     if (!witch) {
       await this.fakeStep('hexe');
@@ -633,7 +631,7 @@ class Game {
         },
       });
     }
-    await this.narrate('Die Hexe schläft wieder ein.');
+    await this.narrate(say('witchSleep'));
   }
 
   /** Wer stirbt in dieser Nacht? */
@@ -663,17 +661,17 @@ class Game {
     const deaths = this.resolveNight();
     // Neuigkeiten, die den ganzen Tag auf jedem Handy stehen bleiben
     this.news = { day: this.dayNum, items: [], quiet: !deaths.length };
-    await this.narrate('Die Sonne geht auf. Das ganze Dorf erwacht und öffnet die Augen.');
+    await this.narrate(say('morning'));
     if (!deaths.length) {
       this.addLog(`Nacht ${this.nightNum}: Niemand ist gestorben.`);
-      await this.narrate('Wie durch ein Wunder ist in dieser Nacht niemand gestorben.');
+      await this.narrate(say('noDeath'));
     } else {
       await this.killPlayers(deaths, 'night');
     }
     if (await this.checkWin()) return;
 
     this.step = 'discussion';
-    await this.narrate('Diskutiert jetzt: Wer von euch ist ein Werwolf? Wer bereit zur Abstimmung ist, tippt auf seinem Handy auf „Bereit“.', 500);
+    await this.narrate(say('discussion'), 500);
     // Die Abstimmung startet, sobald mehr als die Hälfte der Lebenden bereit ist
     await this.waitFor('discussion', this.alive().map((p) => p.id), {
       onAction: (p, a, cur) => {
@@ -692,10 +690,10 @@ class Game {
     const voters = this.alive().map((p) => p.id);
     const allowed = candidates || voters;
     if (round === 1) {
-      await this.narrate('Die Abstimmung beginnt. Wer soll heute gehängt werden? Stimmt jetzt auf euren Handys ab.', 300);
+      await this.narrate(say('voteStart'), 300);
     } else {
       const names = allowed.map((id) => this.player(id).name).join(' und ');
-      await this.narrate(`Gleichstand! Es gibt eine Stichwahl zwischen ${names}.`, 300);
+      await this.narrate(say('runoff', names), 300);
     }
     const votes = await this.waitFor('vote', voters, {
       data: { votes: {}, candidates: allowed, round },
@@ -722,18 +720,18 @@ class Game {
     if (!top.length) {
       this.addLog(`Tag ${this.dayNum}: Niemand wurde gehängt.`);
       this.addNews({ text: 'Das Dorf hat heute niemanden gehängt.' });
-      await this.narrate('Das Dorf konnte sich nicht entscheiden. Heute wird niemand gehängt.');
+      await this.narrate(say('noLynch'));
       return;
     }
     if (top.length > 1) {
       if (round === 1) return this.voteRound(top, 2);
       this.addLog(`Tag ${this.dayNum}: Erneuter Gleichstand – niemand wurde gehängt.`);
       this.addNews({ text: 'Erneuter Gleichstand – heute wurde niemand gehängt.' });
-      await this.narrate('Wieder Gleichstand. Heute wird niemand gehängt.');
+      await this.narrate(say('tieAgain'));
       return;
     }
     const victim = this.player(top[0]);
-    await this.narrate(`Das Dorf hat entschieden. Mit ${max} ${max === 1 ? 'Stimme' : 'Stimmen'} wird ${victim.name} gehängt.`);
+    await this.narrate(say('lynch', victim.name, max));
     if (victim.role === 'narr') {
       victim.alive = false;
       this.addNews({ id: victim.id, name: victim.name, how: 'wurde gehängt' });
@@ -741,7 +739,7 @@ class Game {
       await this.endGame({
         team: 'narr',
         title: 'Der Narr gewinnt!',
-        text: `${victim.name} war der Narr – und genau das wollte er. Der Narr gewinnt das Spiel!`,
+        text: say('winNarr', victim.name),
         winners: [victim.id],
       });
       return;
@@ -765,16 +763,16 @@ class Game {
       }
     }
 
-    const reveal = (p) => (this.settings.revealRoles ? ` ${p.name} war ${ROLES[p.role].name}.` : '');
+    const reveal = (p) => (this.settings.revealRoles ? ` ${say('reveal', p.name, ROLES[p.role].name)}` : '');
     if (cause === 'night') {
       const direct = died.filter((d) => !d.grief).length;
-      await this.narrate(direct === 1 ? 'In dieser Nacht gab es ein Opfer.' : `In dieser Nacht gab es ${direct} Opfer.`, 800);
+      await this.narrate(say('victims', direct), 800);
     }
     for (const d of died) {
       let text;
-      if (d.grief) text = `${d.p.name} stirbt vor Kummer um ${d.grief.name}.${reveal(d.p)}`;
-      else if (cause === 'night') text = `${d.p.name} wurde tot aufgefunden.${reveal(d.p)}`;
-      else if (cause === 'hunter') text = `${d.p.name} wurde vom Jäger erschossen.${reveal(d.p)}`;
+      if (d.grief) text = `${say('grief', d.p.name, d.grief.name)}${reveal(d.p)}`;
+      else if (cause === 'night') text = `${say('nightDeath', d.p.name)}${reveal(d.p)}`;
+      else if (cause === 'hunter') text = `${say('shot', d.p.name)}${reveal(d.p)}`;
       else text = reveal(d.p).trim() || `${d.p.name} ist tot.`;
       const when = cause === 'night' ? `Nacht ${this.nightNum}` : `Tag ${this.dayNum}`;
       const how = d.grief ? 'starb vor Kummer' : cause === 'night' ? 'starb in der Nacht' : cause === 'hunter' ? 'wurde vom Jäger erschossen' : 'wurde gehängt';
@@ -792,7 +790,7 @@ class Game {
     const targets = this.alive().map((p) => p.id);
     if (!targets.length) return;
     const prev = this.step;
-    await this.narrate(`${hunter.name} war der Jäger und nimmt mit dem letzten Atemzug jemanden mit in den Tod.`);
+    await this.narrate(say('hunterWake', hunter.name));
     const target = await this.waitFor('jaeger', [hunter.id], {
       onAction: (p, a, cur) => {
         if (a.target === null) return cur.finish(null);
@@ -801,9 +799,9 @@ class Game {
       onSkip: (cur) => cur.finish(null),
     });
     if (!target) {
-      await this.narrate('Der Jäger senkt sein Gewehr. Niemand wird erschossen.');
+      await this.narrate(say('hunterMiss'));
     } else {
-      await this.narrate(`Ein Schuss hallt durch das Dorf!`, 800);
+      await this.narrate(say('hunterShot'), 800);
       await this.killPlayers([target], 'hunter');
     }
     this.step = prev;
@@ -812,7 +810,7 @@ class Game {
   computeWinner() {
     const alive = this.alive();
     if (!alive.length) {
-      return { team: 'none', title: 'Niemand gewinnt', text: 'Das ganze Dorf ist ausgestorben. Niemand hat überlebt.', winners: [] };
+      return { team: 'none', title: 'Niemand gewinnt', text: say('winNone'), winners: [] };
     }
     const wolves = alive.filter((p) => p.role === 'werwolf');
     const lovers = (this.lovers || []).map((id) => this.player(id));
@@ -822,21 +820,21 @@ class Game {
     ) {
       return {
         team: 'lovers', title: 'Das Liebespaar gewinnt!',
-        text: `${lovers[0].name} und ${lovers[1].name} sind als Einzige übrig. Die Liebe hat gesiegt – das Liebespaar gewinnt!`,
+        text: say('winLovers', lovers[0].name, lovers[1].name),
         winners: lovers.map((l) => l.id),
       };
     }
     if (!wolves.length) {
       return {
         team: 'village', title: 'Das Dorf gewinnt!',
-        text: 'Alle Werwölfe sind tot. Das Dorf hat gewonnen!',
+        text: say('winVillage'),
         winners: this.players.filter((p) => this.teamOf(p) === 'village').map((p) => p.id),
       };
     }
     if (wolves.length === alive.length) {
       return {
         team: 'wolf', title: 'Die Werwölfe gewinnen!',
-        text: 'Es ist niemand mehr übrig außer den Werwölfen. Die Werwölfe haben gewonnen!',
+        text: say('winWolves'),
         winners: this.players.filter((p) => p.role === 'werwolf').map((p) => p.id),
       };
     }
