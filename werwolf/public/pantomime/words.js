@@ -249,6 +249,92 @@
     },
   ];
 
+  /*
+   * Spielmodi. „classic“ nutzt die Kategorien oben, die anderen haben eigene,
+   * passende Begriffe. „adult“ wird nur genutzt, wenn 18+ aktiviert ist
+   * (Schwierigkeit per „:Zahl“, sonst 2).
+   */
+  const MODES = [
+    {
+      id: 'classic', icon: '🎭',
+      de: { name: 'Klassisch', desc: 'Eine Person spielt den Begriff ohne Worte vor.' },
+      en: { name: 'Classic', desc: 'One person acts out the word without speaking.' },
+    },
+    {
+      id: 'partner', icon: '👯',
+      de: {
+        name: 'Partner-Pantomime',
+        desc: 'Zwei Personen aus dem Team spielen den Begriff gemeinsam vor – ohne Worte.',
+        1: 'Tango tanzen, Tauziehen, Händeschütteln, Huckepack tragen, Wippe, Kissenschlacht, Armdrücken, Schere Stein Papier, Hochzeit, Fangen spielen, Schubkarrenrennen, Boxkampf, Tischtennis spielen, Schneeballschlacht',
+        2: 'Beim Friseur, Beim Zahnarzt, Tandem fahren, Rudern im Zweier, Heiratsantrag, Polizeikontrolle, Massage, Fotoshooting, Zaubertrick mit Assistentin, Tanzstunde, Kellner und Gast, Arzt und Patient, Ruderboot kentert, Siamesische Zwillinge',
+        3: 'Eiskunstlauf-Paar, Spiegelbild nachmachen, Pferdekostüm mit zwei Personen, Trapeznummer im Zirkus, Hypnose-Show, Erste Hilfe, Synchronspringen, Rettung aus dem Wasser, Streit ums letzte Stück Pizza, Ehepaar baut IKEA-Schrank auf, Tanz auf der Titanic, Rodeo-Reiten, Bauchredner mit Puppe, Bankraub mit Fluchtwagen',
+        adult: 'Lapdance:2, Löffelchen liegen:1, Knutschen im Kino:1, Dirty-Dancing-Hebefigur:2, Beim Fremdgehen erwischt:3, Erotische Massage:2, Gemeinsamer Walk of Shame:3, Tantra-Yoga:3',
+      },
+      en: {
+        name: 'Partner Charades',
+        desc: 'Two people from the team act out the word together – no talking.',
+        1: 'Dancing the Tango, Tug of War, Shaking Hands, Piggyback Ride, Seesaw, Pillow Fight, Arm Wrestling, Rock Paper Scissors, Wedding, Playing Tag, Wheelbarrow Race, Boxing Match, Playing Ping Pong, Snowball Fight',
+        2: 'At the Hairdresser, At the Dentist, Riding a Tandem, Rowing a Double, Marriage Proposal, Traffic Stop, Massage, Photo Shoot, Magic Trick with an Assistant, Dance Lesson, Waiter and Guest, Doctor and Patient, Capsizing Rowboat, Conjoined Twins',
+        3: 'Figure Skating Pair, Mirror Image, Two-Person Horse Costume, Circus Trapeze Act, Hypnosis Show, First Aid, Synchronized Diving, Water Rescue, Fighting over the Last Slice of Pizza, Couple Assembling IKEA Furniture, Dancing on the Titanic, Rodeo Riding, Ventriloquist with a Dummy, Bank Robbery with Getaway Car',
+        adult: 'Lap Dance:2, Spooning:1, Making Out in the Cinema:1, Dirty Dancing Lift:2, Caught Cheating:3, Sensual Massage:2, Walk of Shame Together:3, Tantric Yoga:3',
+      },
+    },
+    {
+      id: 'puppet', icon: '🪆',
+      de: {
+        name: 'Marionette',
+        desc: 'Eine Person ist die Marionette und bewegt sich nicht selbst. Der Puppenspieler formt und bewegt sie, bis der Begriff erkennbar ist.',
+        1: 'Gewichtheben, Bowling, Gitarre spielen, Selfie machen, Zähneputzen, Golf spielen, Angeln, Bodybuilder-Pose, Schwimmen, Superman fliegt, Boxen, Skifahren, Roboter, Kellner mit Tablett',
+        2: 'Michael Jackson, Freiheitsstatue, Usain-Bolt-Pose, Der Denker, Kranich-Kick aus Karate Kid, Dirigent, Yoga-Baum, Model auf dem Laufsteg, Surfen, Zombie, Elvis, Breakdance, Bogenschießen, Pirouette',
+        3: 'Mona Lisa, Titanic-Pose am Bug, Kleopatra, Der Schrei, Pinocchios Nase wächst, Matrix-Ausweichen, Darth Vader, Napoleon, Ägyptischer Pharao, Ballerina, Ritter beim Turnier, Gollum, Charlie Chaplin, Discofox',
+        adult: 'Poledance:2, Striptease:2, Pin-up-Girl:2, Feuerwehrmann-Kalender:2, Bauchtanz:1, Twerken:1, Playboy-Pose:3, Baywatch-Lauf am Strand:2',
+      },
+      en: {
+        name: 'Puppet Charades',
+        desc: 'One person is the puppet and may not move by themselves. The puppeteer shapes and moves them until the word is clear.',
+        1: 'Weightlifting, Bowling, Playing Guitar, Taking a Selfie, Brushing Teeth, Playing Golf, Fishing, Bodybuilder Pose, Swimming, Superman Flying, Boxing, Skiing, Robot, Waiter with a Tray',
+        2: 'Michael Jackson, Statue of Liberty, Usain Bolt Pose, The Thinker, Karate Kid Crane Kick, Conductor, Yoga Tree Pose, Catwalk Model, Surfing, Zombie, Elvis, Breakdance, Archery, Pirouette',
+        3: 'Mona Lisa, Titanic Pose on the Bow, Cleopatra, The Scream, Pinocchio’s Nose Growing, Matrix Dodge, Darth Vader, Napoleon, Egyptian Pharaoh, Ballerina, Jousting Knight, Gollum, Charlie Chaplin, Disco Dancing',
+        adult: 'Pole Dance:2, Striptease:2, Pin-up Girl:2, Firefighter Calendar:2, Belly Dance:1, Twerking:1, Playboy Pose:3, Baywatch Beach Run:2',
+      },
+    },
+    {
+      id: 'sound', icon: '🔊',
+      de: {
+        name: 'Geräusche',
+        desc: 'Nur Geräusche! Keine Wörter und keine Gesten – Hände hinter den Rücken.',
+        1: 'Hund, Katze, Kuh, Hahn, Auto, Motorrad, Zug, Telefon, Feuerwehr, Uhr, Regen, Gewitter, Schaf, Baby',
+        2: 'Staubsauger, Mikrowelle, Kaffeemaschine, Rasenmäher, Hubschrauber, Ente, Esel, Pferd, Dusche, Zahnarztbohrer, Flasche öffnen, Eiswürfel im Glas, Popcorn, Wecker',
+        3: 'Modem aus den 90ern, Faxgerät, Windows-Startsound, Dinosaurier, Delfin, Druckluftbremse eines LKW, Achterbahn, Fußballstadion, Fliege im Zimmer, Quietschende Tür, Tischtennis, Kreissäge, Walgesang, Western-Duell',
+        adult: 'Quietschendes Bett:1, Nachbarn durch die dünne Wand:2, Peitschenknall:2, Wasserbett:3, Sektkorken im Whirlpool:3',
+      },
+      en: {
+        name: 'Sounds Only',
+        desc: 'Only sounds! No words and no gestures – hands behind your back.',
+        1: 'Dog, Cat, Cow, Rooster, Car, Motorbike, Train, Telephone, Fire Engine, Clock, Rain, Thunderstorm, Sheep, Baby',
+        2: 'Vacuum Cleaner, Microwave, Coffee Machine, Lawn Mower, Helicopter, Duck, Donkey, Horse, Shower, Dentist’s Drill, Opening a Bottle, Ice Cubes in a Glass, Popcorn, Alarm Clock',
+        3: 'Dial-up Modem, Fax Machine, Windows Startup Sound, Dinosaur, Dolphin, Truck Air Brakes, Roller Coaster, Football Stadium, Fly in the Room, Creaky Door, Ping Pong, Circular Saw, Whale Song, Western Showdown',
+        adult: 'Squeaky Bed:1, Neighbours Through Thin Walls:2, Whip Crack:2, Waterbed:3, Champagne Cork in a Hot Tub:3',
+      },
+    },
+  ];
+
+  /** Begriffe eines Spezialmodus als [{ w, d }] (classic -> leer, nutzt die Kategorien). */
+  function modeWords(mode, lang, adult) {
+    const L = mode[lang];
+    const out = [];
+    for (const d of [1, 2, 3]) {
+      for (const w of String(L[d] || '').split(',')) if (w.trim()) out.push({ w: w.trim(), d });
+    }
+    if (adult) {
+      for (const item of String(L.adult || '').split(',')) {
+        const [w, d] = item.split(':');
+        if (w && w.trim()) out.push({ w: w.trim(), d: Number(d) || 2, adult: true });
+      }
+    }
+    return out;
+  }
+
   /** Liefert alle Begriffe einer Kategorie als [{ w, d }]. */
   function wordsOf(cat, lang) {
     const out = [];
@@ -261,7 +347,7 @@
     return out;
   }
 
-  const api = { CATEGORIES, wordsOf };
+  const api = { CATEGORIES, MODES, wordsOf, modeWords };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PANTO_WORDS = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -146,3 +146,19 @@ button.danger { background: var(--red); color: #fff; }
 #toast.show { transform: translateX(-50%) translateY(0); visibility: visible; }
 
 .overlay { position: fixed; inset: 0; background: rgba(10,5,25,.92); z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; }
+
+/* ---------- Spielmodi ---------- */
+.mode-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.mode-row:first-of-type { border-top: 0; }
+.mode-row small { display: block; color: var(--muted); font-size: .8rem; }
+.mode-icon { font-size: 1.8rem; width: 40px; text-align: center; flex: none; }
+.mode-icon.big { font-size: 2.6rem; width: 54px; }
+.mode-banner { border-width: 2px; }
+.mode-banner.mode-classic { border-color: var(--pink); }
+.mode-banner.mode-partner { border-color: #4cc9f0; background: rgba(76,201,240,.12); }
+.mode-banner.mode-puppet { border-color: #b388ff; background: rgba(179,136,255,.12); }
+.mode-banner.mode-sound { border-color: var(--yellow); background: rgba(255,209,102,.12); }
+.mode-chip { align-self: center; padding: 6px 14px; border-radius: 999px; background: rgba(0,0,0,.3); font-weight: 700; font-size: .95rem; }
+.rev .del { min-height: 36px; min-width: 36px; padding: 4px; font-size: 1rem; }
+.rev.gone { opacity: .5; }
+.rev.gone .w { text-decoration: line-through; }

@@ -99,6 +99,10 @@ Ein Handy wandert reihum, alles läuft im Browser, und der Spielstand bleibt auc
 - Schwierigkeit Leicht/Mittel/Schwer = 1/2/3 Punkte, filterbar
 - Pro Runde so viele Begriffe wie möglich; **einmal Überspringen** pro Runde, kostet 5 Sekunden
 - Spielende nach Zielpunktzahl oder Rundenzahl (jedes Team kommt gleich oft dran)
+- **Spielmodi** (vor dem Spiel wählbar, pro Runde ausgelost, gilt dann für alle Teams dieser Runde):
+  🎭 Klassisch · 👯 Partner-Pantomime (zu zweit vorspielen) · 🪆 Marionette (einer formt den anderen) · 🔊 Geräusche (nur Geräusche, keine Worte/Gesten) – jeweils mit eigenen Begriffen
+- **Keine Wiederholungen:** Gespielte Begriffe werden auf dem Handy gemerkt und kommen erst nach „Gespielte zurücksetzen“ wieder
+- **🗑 Begriffe entfernen:** In der Auswertung lassen sich doofe Begriffe dauerhaft löschen (wiederherstellbar im Setup)
 - Auswertung nach jeder Runde, versehentliche Punkte lassen sich korrigieren
 - Countdown, Ticken in den letzten 10 Sekunden, Ding, Buzzer, Pause
 

@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const { CATEGORIES, wordsOf } = window.PANTO_WORDS;
+  const { CATEGORIES, MODES, wordsOf, modeWords } = window.PANTO_WORDS;
   const $app = document.getElementById('app');
   const $toast = document.getElementById('toast');
   const STORE_KEY = 'pantomime_v1';
@@ -36,7 +36,16 @@
       roundPts: (n) => `${n} ${n === 1 ? 'Punkt' : 'Punkte'} in dieser Runde`,
       confirm: 'Punkte übernehmen', standings: 'Punktestand',
       winner: 'gewinnt!', tie: 'Unentschieden!', again: '🔁 Nochmal mit denselben Teams', newGame: '⚙️ Neues Spiel',
-      reshuffled: 'Alle Begriffe wurden gespielt – die Karten werden neu gemischt.',
+      reshuffled: 'Alle Begriffe dieses Modus wurden schon gespielt – sie werden wieder freigegeben.',
+      modes: 'Spielmodi', modesHint: 'Pro Runde wird ein Modus ausgelost – er gilt dann für alle Teams in dieser Runde.',
+      needModes: 'Wähle mindestens einen Spielmodus.',
+      modeRound: 'Modus dieser Runde – gilt für alle Teams',
+      usedInfo: (u, total) => `${u} von ${total} Begriffen schon gespielt`,
+      resetUsed: '↺ Gespielte zurücksetzen', confirmResetUsed: 'Alle bereits gespielten Begriffe wieder freigeben?',
+      removedInfo: (n) => `${n} Begriffe entfernt`, restoreRemoved: '♻️ Wiederherstellen', confirmRestore: 'Alle entfernten Begriffe wiederherstellen?',
+      remove: 'Entfernen', removed: 'entfernt – kommt nie wieder', undo: 'Rückgängig',
+      reviewRemoveHint: 'Doofer Begriff? Mit 🗑 entfernst du ihn für immer (die Punkte bleiben).',
+      partnerHint: 'Für Partner-Pantomime und Marionette braucht ein Team mindestens 3 Personen (2 spielen, der Rest rät).',
       teamNames: ['Die Fuchtler', 'Wilde Hände', 'Team Grimasse', 'Die Stummfilmstars', 'Zappelphilipps', 'Die Gestenkönige', 'Luftgitarren', 'Die Pantomöwen'],
     },
     en: {
@@ -64,7 +73,16 @@
       roundPts: (n) => `${n} ${n === 1 ? 'point' : 'points'} this round`,
       confirm: 'Add points', standings: 'Scores',
       winner: 'wins!', tie: 'It’s a tie!', again: '🔁 Play again with the same teams', newGame: '⚙️ New game',
-      reshuffled: 'All words have been played – reshuffling the deck.',
+      reshuffled: 'All words of this mode have been played – releasing them again.',
+      modes: 'Game modes', modesHint: 'Each round a mode is drawn at random – it then applies to every team in that round.',
+      needModes: 'Pick at least one game mode.',
+      modeRound: 'This round’s mode – applies to all teams',
+      usedInfo: (u, total) => `${u} of ${total} words already played`,
+      resetUsed: '↺ Reset played words', confirmResetUsed: 'Release all words that have already been played?',
+      removedInfo: (n) => `${n} words removed`, restoreRemoved: '♻️ Restore', confirmRestore: 'Restore all removed words?',
+      remove: 'Remove', removed: 'removed – will never show again', undo: 'Undo',
+      reviewRemoveHint: 'Bad word? Tap 🗑 to remove it for good (points stay).',
+      partnerHint: 'Partner and Puppet modes need at least 3 people per team (2 act, the rest guess).',
       teamNames: ['The Flailers', 'Wild Hands', 'Team Grimace', 'Silent Movie Stars', 'The Wigglers', 'Gesture Kings', 'Air Guitars', 'Mime Time'],
     },
   };
@@ -90,13 +108,21 @@
         target: 30,
         rounds: 5,
         sound: true,
+        modes: ['classic'],
       },
       game: null,
+      used: { de: [], en: [] }, // schon gespielte Begriffe (bis zum Zurücksetzen)
+      removed: { de: [], en: [] }, // für immer entfernte Begriffe
     };
   }
 
   let S = store.load() || defaultState();
   if (S.screen === 'countdown') S.screen = 'ready'; // nach Neuladen nicht im Countdown hängen bleiben
+  // Ältere Spielstände ergänzen
+  if (!S.settings.modes || !S.settings.modes.length) S.settings.modes = ['classic'];
+  if (!S.used) S.used = { de: [], en: [] };
+  if (!S.removed) S.removed = { de: [], en: [] };
+  if (S.game && !S.game.mode) { S.game.mode = 'classic'; S.game.modeCycle = S.game.cycle; S.game.decks = {}; }
   const save = () => store.save(S);
   const t = () => T[S.lang];
 
@@ -108,16 +134,49 @@
     return a;
   }
 
-  function pool(settings = S.settings, lang = S.lang) {
+  const modeById = (id) => MODES.find((m) => m.id === id);
+  // Merkt sich Begriffe nach dem Wort selbst – so kommt ein Wort auch nicht in einem anderen Modus doppelt
+  const wkey = (w) => w.w.trim().toLowerCase();
+
+  /** Alle Begriffe eines Modus mit den aktuellen Einstellungen (ohne entfernte). */
+  function fullPool(mode, settings = S.settings, lang = S.lang) {
     const out = [];
-    for (const c of CATEGORIES) {
-      if (!settings.cats.includes(c.id)) continue;
-      for (const w of wordsOf(c, lang)) if (settings.diffs.includes(w.d)) out.push({ c: c.id, w: w.w, d: w.d });
+    if (mode === 'classic') {
+      for (const c of CATEGORIES) {
+        if (!settings.cats.includes(c.id)) continue;
+        for (const w of wordsOf(c, lang)) if (settings.diffs.includes(w.d)) out.push({ m: mode, c: c.id, w: w.w, d: w.d });
+      }
+    } else {
+      const adult = settings.cats.includes('adult');
+      for (const w of modeWords(modeById(mode), lang, adult)) if (settings.diffs.includes(w.d)) out.push({ m: mode, c: mode, w: w.w, d: w.d });
     }
-    return out;
+    const removed = new Set(S.removed[lang]);
+    return out.filter((w) => !removed.has(wkey(w)));
+  }
+
+  /** Noch nicht gespielte Begriffe eines Modus. */
+  function freshPool(mode, settings = S.settings, lang = S.lang) {
+    const used = new Set(S.used[lang]);
+    return fullPool(mode, settings, lang).filter((w) => !used.has(wkey(w)));
+  }
+
+  function poolStats(settings = S.settings, lang = S.lang) {
+    // Wörter, die in mehreren Modi vorkommen, nur einmal zählen
+    const all = new Set();
+    const fresh = new Set();
+    for (const m of settings.modes) {
+      for (const w of fullPool(m, settings, lang)) all.add(wkey(w));
+      for (const w of freshPool(m, settings, lang)) fresh.add(wkey(w));
+    }
+    return { total: all.size, fresh: fresh.size, used: all.size - fresh.size, empty: settings.modes.some((m) => !fullPool(m, settings, lang).length) };
   }
 
   const catById = (id) => CATEGORIES.find((c) => c.id === id);
+  /** Icon und Name für die Herkunft eines Begriffs (Kategorie oder Spezialmodus). */
+  function origin(w, lang) {
+    const src = w.m && w.m !== 'classic' ? modeById(w.m) : catById(w.c);
+    return `${src.icon} ${esc(src[lang].name)}`;
+  }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const color = (i) => TEAM_COLORS[i % TEAM_COLORS.length];
 
@@ -189,24 +248,47 @@
       teams: names.map((name) => ({ name, score: 0 })),
       turn: 0,
       cycle: 0,
-      deck: shuffle(pool()),
-      pos: 0,
+      decks: {},
+      mode: null,
+      modeCycle: -1,
       current: null,
     };
+    pickMode();
     S.screen = 'ready';
     save();
     keepAwake(true);
     render();
   }
 
+  /** Lost zu Beginn jeder Runde den Modus aus – er gilt für alle Teams dieser Runde. */
+  function pickMode() {
+    const g = S.game;
+    if (g.modeCycle === g.cycle) return;
+    const list = g.settings.modes;
+    const options = list.length > 1 ? list.filter((m) => m !== g.mode) : list;
+    g.mode = options[Math.floor(Math.random() * options.length)];
+    g.modeCycle = g.cycle;
+  }
+
+  /** Zieht einen noch nie gespielten Begriff und merkt ihn sich als benutzt. */
   function drawWord() {
     const g = S.game;
-    if (g.pos >= g.deck.length) {
-      g.deck = shuffle(pool(g.settings, g.lang));
-      g.pos = 0;
+    const mode = g.mode;
+    const used = S.used[g.lang];
+    const removed = new Set(S.removed[g.lang]);
+    let deck = (g.decks[mode] || []).filter((w) => !removed.has(wkey(w)) && !used.includes(wkey(w)));
+    if (!deck.length) deck = shuffle(freshPool(mode, g.settings, g.lang));
+    if (!deck.length) {
+      // Alles gespielt: Begriffe dieses Modus wieder freigeben
+      const keys = new Set(fullPool(mode, g.settings, g.lang).map(wkey));
+      S.used[g.lang] = used.filter((k) => !keys.has(k));
+      deck = shuffle(freshPool(mode, g.settings, g.lang));
       toast(t().reshuffled);
     }
-    return g.deck[g.pos++];
+    const w = deck.pop();
+    g.decks[mode] = deck;
+    S.used[g.lang].push(wkey(w));
+    return w;
   }
 
   function beginTurn() {
@@ -310,6 +392,7 @@
     if (g.turn === 0) g.cycle++;
     // Erst am Ende eines kompletten Durchgangs auswerten – so hatte jedes Team gleich viele Züge
     const done = g.turn === 0 && (g.settings.endMode === 'points' ? reachedGoal() : g.cycle >= g.settings.rounds);
+    if (!done) pickMode();
     S.screen = done ? 'end' : 'ready';
     if (done) { sfx.win(); keepAwake(false); }
     save();
@@ -375,8 +458,16 @@
       const n = wordsOf(c, S.lang).filter((w) => s.diffs.includes(w.d)).length;
       return `<button class="chip ${c.adult ? 'adult' : ''} ${s.cats.includes(c.id) ? 'on' : ''}" data-act="cat" data-id="${c.id}">${c.icon} ${esc(c[S.lang].name)}<span class="n">${n}</span></button>`;
     }).join('');
-    const n = pool().length;
-    const err = s.teams.length < 2 ? L.needTeams : !n ? L.needWords : '';
+    const st = poolStats();
+    const n = st.fresh;
+    const err = s.teams.length < 2 ? L.needTeams : !s.modes.length ? L.needModes : st.empty ? L.needWords : '';
+    const modeCards = MODES.map((m) => `
+      <div class="toggle mode-row" data-act="mode" data-id="${m.id}">
+        <div class="mode-icon">${m.icon}</div>
+        <div class="grow"><b>${esc(m[S.lang].name)}</b><small>${esc(m[S.lang].desc)}</small></div>
+        <div class="switch ${s.modes.includes(m.id) ? 'on' : ''}"></div>
+      </div>`).join('');
+    const removedCount = S.removed[S.lang].length;
     return `
       <div class="top"><div class="title">🎭 ${esc(L.title)}</div>${langSwitch()}</div>
 
@@ -384,6 +475,13 @@
         <h2>${L.teams}</h2>
         ${teams}
         ${s.teams.length < 8 ? `<button class="ghost block small" data-act="addTeam">${L.addTeam}</button>` : ''}
+      </div>
+
+      <div class="card">
+        <h2>${L.modes}</h2>
+        <p class="muted small">${L.modesHint}</p>
+        ${modeCards}
+        ${s.modes.some((m) => m === 'partner' || m === 'puppet') ? `<p class="muted small" style="margin:8px 0 0">👥 ${L.partnerHint}</p>` : ''}
       </div>
 
       <div class="card">
@@ -418,6 +516,12 @@
         <div class="switch ${s.sound ? 'on' : ''}"></div>
       </div>
 
+      <div class="card">
+        <div class="row"><div class="grow small">📚 ${L.usedInfo(st.used, st.total)}</div>
+          <button class="ghost small" data-act="resetUsed" ${st.used ? '' : 'disabled'}>${L.resetUsed}</button></div>
+        ${removedCount ? `<div class="row" style="margin-top:8px"><div class="grow small">🗑 ${L.removedInfo(removedCount)}</div>
+          <button class="ghost small" data-act="restoreRemoved">${L.restoreRemoved}</button></div>` : ''}
+      </div>
       <p class="center muted small">${L.available(n)}</p>
       <button class="block" data-act="start" ${err ? 'disabled' : ''}>${L.start}</button>
       ${err ? `<p class="center small" style="color:var(--red);margin-top:8px">${err}</p>` : ''}
@@ -438,6 +542,17 @@
       </div>`).join('')}</div>`;
   }
 
+  function modeBanner() {
+    const g = S.game;
+    const m = modeById(g.mode);
+    if (!m) return '';
+    return `<div class="card mode-banner mode-${m.id}">
+      <div class="muted small">${t().modeRound}</div>
+      <div class="row"><div class="mode-icon big">${m.icon}</div>
+        <div class="grow"><h2 style="margin:0">${esc(m[g.lang].name)}</h2><div class="small">${esc(m[g.lang].desc)}</div></div></div>
+    </div>`;
+  }
+
   function viewReady() {
     const g = S.game;
     const L = t();
@@ -452,6 +567,7 @@
         <p class="display" style="font-size:1.3rem">${L.turnOf}</p>
         <p class="muted">${info} · ⏱ ${g.settings.seconds} ${L.sec}</p>
       </div>
+      ${modeBanner()}
       ${reachedGoal() ? `<div class="card center" style="border-color:var(--yellow)">🏁 ${L.lastRound}</div>` : ''}
       <div class="card center"><p style="margin:0">🙈 ${L.handOver}</p></div>
       <button class="block" style="min-height:70px;font-size:1.3rem" data-act="go">${L.go}</button>
@@ -464,7 +580,7 @@
     const L = t();
     const c = cur();
     const w = curWord();
-    const cat = catById(w.c);
+    const m = modeById(w.m || 'classic');
     const ms = remainingMs();
     const secs = Math.ceil(ms / 1000);
     const pct = (ms / (g.settings.seconds * 1000)) * 100;
@@ -480,7 +596,8 @@
       </div>
       <div id="timebar" class="timebar ${secs <= 10 ? 'low' : ''}"><i style="width:${pct}%"></i></div>
       <div class="wordcard" data-key="${c.words.length}">
-        <div class="cat">${cat.icon} ${esc(cat[g.lang].name)}</div>
+        ${m.id !== 'classic' ? `<div class="mode-chip">${m.icon} ${esc(m[g.lang].name)}</div>` : ''}
+        <div class="cat">${origin(w, g.lang)}</div>
         <div class="word">${esc(w.w)}</div>
         <div class="diff d${w.d}">${[1, 2, 3].map((i) => `<i class="${i <= w.d ? 'on' : ''}"></i>`).join('')} +${w.d}</div>
       </div>
@@ -495,15 +612,17 @@
     const c = cur();
     const icon = { ok: '✅', skip: '⏭️', miss: '❌' };
     const rows = c.words.map((w, i) => `
-      <div class="rev ${w.s === 'ok' ? 'ok' : ''}" data-act="flip" data-i="${i}">
+      <div class="rev ${w.s === 'ok' ? 'ok' : ''} ${w.removed ? 'gone' : ''}" data-act="flip" data-i="${i}">
         <div class="st">${icon[w.s]}</div>
-        <div class="grow"><div class="w">${esc(w.w)}</div><div class="muted small">${catById(w.c).icon} ${L.st[w.s]}</div></div>
+        <div class="grow"><div class="w">${esc(w.w)}</div>
+          <div class="muted small">${w.removed ? `🗑 ${L.removed}` : `${origin(w, g.lang)} · ${L.st[w.s]}`}</div></div>
         <div class="p">${w.s === 'ok' ? `+${w.d}` : ''}</div>
+        <button class="ghost icon del" data-act="remove" data-i="${i}" title="${w.removed ? L.undo : L.remove}">${w.removed ? '↩️' : '🗑'}</button>
       </div>`).join('');
     return `
       <div class="hero"><div class="big">⏰</div><h1>${L.timeUp}</h1>
         <p class="display" style="font-size:1.4rem;color:${color(g.turn)}">${esc(g.teams[g.turn].name)}: ${L.roundPts(roundPoints())}</p></div>
-      <div class="card"><h2>${L.review}</h2><p class="muted small">${L.reviewHint}</p>${rows}</div>
+      <div class="card"><h2>${L.review}</h2><p class="muted small">${L.reviewHint}<br>${L.reviewRemoveHint}</p>${rows}</div>
       <button class="block" data-act="confirm">${L.confirm} (+${roundPoints()})</button>`;
   }
 
@@ -569,6 +688,35 @@
         else {
           if (catById(id).adult && !confirm(L.adultConfirm)) return;
           s.cats.push(id);
+        }
+        break;
+      }
+      case 'mode': {
+        const id = el.dataset.id;
+        s.modes = s.modes.includes(id) ? s.modes.filter((x) => x !== id) : [...s.modes, id];
+        break;
+      }
+      case 'resetUsed': {
+        if (!confirm(L.confirmResetUsed)) return;
+        S.used[S.lang] = [];
+        break;
+      }
+      case 'restoreRemoved': {
+        if (!confirm(L.confirmRestore)) return;
+        S.removed[S.lang] = [];
+        break;
+      }
+      case 'remove': {
+        const g = S.game;
+        const w = cur().words[Number(el.dataset.i)];
+        const key = wkey({ m: w.m || 'classic', w: w.w });
+        const list = S.removed[g.lang];
+        if (w.removed) {
+          w.removed = false;
+          S.removed[g.lang] = list.filter((k) => k !== key);
+        } else {
+          w.removed = true;
+          if (!list.includes(key)) list.push(key);
         }
         break;
       }
