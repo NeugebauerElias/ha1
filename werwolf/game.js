@@ -36,13 +36,33 @@ const ROLES = {
     name: 'Dorfnutte', plural: 'Dorfnutte', icon: '💋', team: 'village', unique: true,
     desc: 'Jede Nacht schläfst du bei einem anderen Spieler (oder bleibst zuhause). Greifen die Werwölfe dein Haus an, während du weg bist, überlebst du. Schläfst du aber beim Opfer der Werwölfe – oder bei einem Werwolf – stirbst du.',
   },
+  beschuetzer: {
+    name: 'Beschützer', plural: 'Beschützer', icon: '🛡️', team: 'village', unique: true,
+    desc: 'Jede Nacht beschützt du einen Spieler (auch dich selbst) vor den Werwölfen – aber nie zweimal hintereinander denselben. Gegen Gift hilft dein Schild nicht.',
+  },
+  rabe: {
+    name: 'Rabe', plural: 'Rabe', icon: '🐦‍⬛', team: 'village', unique: true,
+    desc: 'Jede Nacht setzt du dich auf das Dach eines Verdächtigen. Am nächsten Tag startet dieser Spieler mit 2 Stimmen gegen sich in die Abstimmung.',
+  },
+  dorfaeltester: {
+    name: 'Dorfältester', plural: 'Dorfältester', icon: '👴', team: 'village', unique: true,
+    desc: 'Zäh wie altes Leder: Den ersten Angriff der Werwölfe überlebst du einfach. Erst beim zweiten Mal erwischen sie dich.',
+  },
+  wildeskind: {
+    name: 'Wildes Kind', plural: 'Wildes Kind', icon: '🧒', team: 'village', unique: true,
+    desc: 'In der ersten Nacht wählst du heimlich ein Vorbild. Solange es lebt, gehörst du zum Dorf. Stirbt dein Vorbild, wirst du zum Werwolf! (Schau ab und zu auf deine Rolle.)',
+  },
+  verfluchter: {
+    name: 'Verfluchter', plural: 'Verfluchter', icon: '😈', team: 'village', unique: true,
+    desc: 'Du bist ein Dorfbewohner mit dunklem Blut. Greifen dich die Werwölfe an, stirbst du nicht – du wirst selbst zum Werwolf! (Schau ab und zu auf deine Rolle.)',
+  },
   dorfbewohner: {
     name: 'Dorfbewohner', plural: 'Dorfbewohner', icon: '🧑‍🌾', team: 'village', unique: false,
     desc: 'Du hast keine besondere Fähigkeit, aber deine Stimme zählt! Finde am Tag heraus, wer die Werwölfe sind, und hänge sie.',
   },
 };
 
-const ROLE_ORDER = ['werwolf', 'seherin', 'hexe', 'amor', 'jaeger', 'narr', 'dorfnutte', 'dorfbewohner'];
+const ROLE_ORDER = ['werwolf', 'seherin', 'hexe', 'amor', 'jaeger', 'narr', 'dorfnutte', 'beschuetzer', 'rabe', 'dorfaeltester', 'wildeskind', 'verfluchter', 'dorfbewohner'];
 const SPECIAL_ROLES = ROLE_ORDER.filter((r) => r !== 'dorfbewohner');
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 30;
@@ -56,6 +76,9 @@ const STEP_LABEL = {
   dorfnutte: 'Die Dorfnutte ist wach',
   werwolf: 'Die Werwölfe sind wach',
   hexe: 'Die Hexe ist wach',
+  wildeskind: 'Das wilde Kind ist wach',
+  beschuetzer: 'Der Beschützer ist wach',
+  rabe: 'Der Rabe ist wach',
   morning: 'Das Dorf erwacht',
   discussion: 'Diskussion',
   vote: 'Abstimmung',
@@ -71,6 +94,11 @@ function suggestRoles(n) {
     jaeger: n >= 7 ? 1 : 0,
     dorfnutte: n >= 8 ? 1 : 0,
     narr: n >= 9 ? 1 : 0,
+    beschuetzer: n >= 10 ? 1 : 0,
+    rabe: n >= 12 ? 1 : 0,
+    wildeskind: n >= 14 ? 1 : 0,
+    verfluchter: n >= 15 ? 1 : 0,
+    dorfaeltester: n >= 16 ? 1 : 0,
   };
 }
 
@@ -95,6 +123,13 @@ function tally(values) {
   const top = [...counts].filter(([, c]) => c === max && max > 0).map(([v]) => v);
   return { counts, max, top };
 }
+
+/** Länge der Soundeffekte in ms (der Client spielt sie vor der Ansage). */
+const SFX_MS = {
+  night: 3000, morning: 2600, howl: 3200, witch: 2800, bed: 2600, seer: 2400, amor: 2400,
+  heart: 2000, shield: 1800, raven: 2200, child: 2000, bell: 2400, shot: 1200, gallows: 2200,
+  win: 2600, wolfwin: 3200,
+};
 
 function newId() {
   return crypto.randomBytes(6).toString('hex');
@@ -149,6 +184,7 @@ class Game {
     this.winner = null;
     this.lovers = null;
     this.voteHistory = [];
+    this.ravenMark = null;
     this.news = null;
   }
 
@@ -171,7 +207,21 @@ class Game {
   }
 
   roleInGame(role) {
-    return this.players.some((p) => p.role === role);
+    // Zählt die Rollen vom Spielstart – auch wenn jemand inzwischen verwandelt wurde
+    return this.roleSetup ? !!this.roleSetup[role] : this.players.some((p) => p.role === role);
+  }
+
+  roleName(p) {
+    const r = ROLES[p.role].name;
+    return p.origRole ? `${r} (früher ${ROLES[p.origRole].name})` : r;
+  }
+
+  /** Verwandelt einen Spieler heimlich in einen Werwolf. */
+  convertToWolf(p, notice) {
+    if (!p || !p.alive || p.role === 'werwolf') return;
+    p.origRole = p.role;
+    p.role = 'werwolf';
+    p.notices.push(notice);
   }
 
   teamOf(p) {
@@ -231,14 +281,14 @@ class Game {
     if (this.news) this.news.items.push(item);
   }
 
-  async narrate(text, pause = 1500) {
-    this.narration = { id: ++this.narrationSeq, text };
+  async narrate(text, pause = 1500, sfx = null) {
+    this.narration = { id: ++this.narrationSeq, text, sfx };
     for (const p of this.players) if (p.socketId) this.send(p, 'narrate', this.narration);
     this.broadcast();
     // Grobe Schätzung, wie lange die (langsame) Sprachausgabe braucht:
     // ~10,5 Zeichen/s plus eine kleine Kunstpause nach jedem Satz
     const sentences = (text.match(/[.!?…]+/g) || []).length;
-    await this.sleep(text.length * 95 + sentences * 550 + pause);
+    await this.sleep((sfx ? SFX_MS[sfx] || 0 : 0) + text.length * 95 + sentences * 550 + pause);
   }
 
   /**
@@ -443,6 +493,11 @@ class Game {
       p.alive = true;
       p.lover = null;
       p.known = {};
+      p.origRole = null; // z.B. 'verfluchter', wenn er zum Werwolf wurde
+      p.lives = p.role === 'dorfaeltester' ? 1 : 0; // Extraleben gegen Wölfe
+      p.model = null; // Vorbild des wilden Kindes
+      p.notices = []; // geheime Nachrichten nur für diesen Spieler
+      p.lastProtected = null;
     });
     this.roleSetup = {};
     for (const p of this.players) this.roleSetup[p.role] = (this.roleSetup[p.role] || 0) + 1;
@@ -472,21 +527,73 @@ class Game {
     this.phase = 'night';
     this.step = 'intro';
     this.news = null;
-    this.ns = { harlotAt: null, wolfTarget: null, healed: false, poisoned: null };
-    await this.narrate(this.nightNum === 1 ? say('nightFirst') : say('night', this.nightNum), 2500);
+    this.ns = { harlotAt: null, wolfTarget: null, healed: false, poisoned: null, protected: null, raven: null };
+    await this.narrate(this.nightNum === 1 ? say('nightFirst') : say('night', this.nightNum), 2500, 'night');
 
     if (this.nightNum === 1 && this.roleInGame('amor')) {
       await this.stepAmor();
       await this.stepLovers();
     }
+    if (this.nightNum === 1 && this.roleInGame('wildeskind')) await this.stepWildChild();
     if (this.roleInGame('seherin')) await this.stepSeer();
+    if (this.roleInGame('beschuetzer')) await this.stepProtector();
     if (this.roleInGame('dorfnutte')) await this.stepHarlot();
+    if (this.roleInGame('rabe')) await this.stepRaven();
     await this.stepWolves();
     if (this.roleInGame('hexe')) await this.stepWitch();
   }
 
+  /** Einfacher Nachtschritt: eine Rolle wählt einen Spieler. */
+  async simpleStep(role, { wake, sleep, sfx, choices, onPick, onSkip }) {
+    await this.narrate(say(wake), 1500, sfx);
+    const actor = this.aliveWithRole(role)[0];
+    const list = actor ? choices(actor) : [];
+    if (!actor || !list.length) {
+      await this.fakeStep(role);
+    } else {
+      await this.waitFor(role, [actor.id], {
+        data: { choices: list },
+        onAction: (p, a, cur) => {
+          if (!list.includes(a.target)) return;
+          onPick(p, this.player(a.target));
+          cur.finish();
+        },
+        onSkip: (cur) => {
+          if (onSkip) onSkip(actor);
+          cur.finish();
+        },
+      });
+    }
+    await this.narrate(say(sleep));
+  }
+
+  async stepWildChild() {
+    await this.simpleStep('wildeskind', {
+      wake: 'childWake', sleep: 'childSleep', sfx: 'child',
+      choices: (me) => this.alive().filter((x) => x.id !== me.id).map((x) => x.id),
+      onPick: (me, t) => { me.model = t.id; },
+    });
+  }
+
+  async stepProtector() {
+    await this.simpleStep('beschuetzer', {
+      wake: 'protectorWake', sleep: 'protectorSleep', sfx: 'shield',
+      choices: (me) => this.alive().filter((x) => x.id !== me.lastProtected).map((x) => x.id),
+      onPick: (me, t) => { this.ns.protected = t.id; me.lastProtected = t.id; },
+      onSkip: (me) => { me.lastProtected = null; },
+    });
+  }
+
+  async stepRaven() {
+    await this.simpleStep('rabe', {
+      wake: 'ravenWake', sleep: 'ravenSleep', sfx: 'raven',
+      choices: (me) => this.alive().filter((x) => x.id !== me.id).map((x) => x.id),
+      onPick: (me, t) => { this.ns.raven = t.id; },
+    });
+  }
+
   async stepAmor() {
-    await this.narrate(say('amorWake'));
+    await this.narrate(say('amorWake'), 1500, 'amor');
     const amor = this.aliveWithRole('amor')[0];
     if (!amor || this.alive().length < 2) {
       await this.fakeStep('amor');
@@ -508,7 +615,7 @@ class Game {
   }
 
   async stepLovers() {
-    await this.narrate(say('loversWake'));
+    await this.narrate(say('loversWake'), 1500, 'heart');
     const lovers = (this.lovers || []).map((id) => this.player(id)).filter((p) => p && p.alive);
     if (lovers.length !== 2) {
       await this.fakeStep('lovers');
@@ -526,7 +633,7 @@ class Game {
   }
 
   async stepSeer() {
-    await this.narrate(say('seerWake'));
+    await this.narrate(say('seerWake'), 1500, 'seer');
     const seer = this.aliveWithRole('seherin')[0];
     if (!seer) {
       await this.fakeStep('seherin');
@@ -550,7 +657,7 @@ class Game {
   }
 
   async stepHarlot() {
-    await this.narrate(say('harlotWake'));
+    await this.narrate(say('harlotWake'), 1500, 'bed');
     const harlot = this.aliveWithRole('dorfnutte')[0];
     if (!harlot) {
       await this.fakeStep('dorfnutte');
@@ -572,7 +679,7 @@ class Game {
   }
 
   async stepWolves() {
-    await this.narrate(say('wolvesWake'));
+    await this.narrate(say('wolvesWake'), 1500, 'howl');
     const wolves = this.aliveWithRole('werwolf');
     const targets = this.alive().filter((p) => p.role !== 'werwolf').map((p) => p.id);
     if (!wolves.length || !targets.length) {
@@ -612,14 +719,15 @@ class Game {
   }
 
   async stepWitch() {
-    await this.narrate(say('witchWake'));
+    await this.narrate(say('witchWake'), 1500, 'witch');
     const witch = this.aliveWithRole('hexe')[0];
     if (!witch) {
       await this.fakeStep('hexe');
     } else {
       // Greifen die Wölfe die Dorfnutte an, während sie woanders schläft, läuft der
       // Angriff ins Leere – die Hexe sieht dann kein Opfer und verschwendet keinen Trank.
-      const victim = this.ns.wolfTarget && !this.attackMissesHarlot() ? this.player(this.ns.wolfTarget) : null;
+      const out = this.wolfOutcome();
+      const victim = out.shown ? this.player(out.shown) : null;
       await this.waitFor('hexe', [witch.id], {
         data: { victim: victim ? { id: victim.id, name: victim.name } : null },
         onAction: (p, a, cur) => {
@@ -639,23 +747,38 @@ class Game {
     await this.narrate(say('witchSleep'));
   }
 
-  /** Haben die Wölfe die Dorfnutte angegriffen, obwohl sie nicht zuhause ist? */
-  attackMissesHarlot() {
+  /**
+   * Was bewirkt der Angriff der Wölfe? Die Hexe sieht nur ein Opfer, wenn der
+   * Angriff wirklich jemanden töten würde – sonst würde sie Tränke verschwenden.
+   */
+  wolfOutcome() {
     const ns = this.ns;
+    const none = { kills: [], shown: null, elder: null, convert: null };
+    const t = ns.wolfTarget ? this.player(ns.wolfTarget) : null;
+    if (!t || !t.alive) return none;
     const harlot = this.aliveWithRole('dorfnutte')[0] || null;
-    return !!(harlot && ns.wolfTarget === harlot.id && ns.harlotAt && ns.harlotAt !== harlot.id);
+    const away = !!(harlot && ns.harlotAt && ns.harlotAt !== harlot.id);
+    if (harlot && t.id === harlot.id && away) return none; // nicht zuhause
+    if (ns.protected === t.id) return none; // Beschützer
+    if (t.role === 'dorfaeltester' && t.lives > 0) return { ...none, elder: t.id };
+    if (t.role === 'verfluchter') return { ...none, convert: t.id };
+    const kills = [t.id];
+    if (harlot && away && ns.harlotAt === t.id) kills.push(harlot.id); // Dorfnutte war zu Besuch
+    return { ...none, kills, shown: t.id };
   }
 
-  /** Wer stirbt in dieser Nacht? */
+  /** Wer stirbt in dieser Nacht? (verwandelt Verfluchte, verbraucht Extraleben) */
   resolveNight() {
     const ns = this.ns;
     const deaths = [];
     const harlot = this.aliveWithRole('dorfnutte')[0] || null;
     const away = harlot && ns.harlotAt && ns.harlotAt !== harlot.id;
-
-    if (ns.wolfTarget && !ns.healed) {
-      if (!this.attackMissesHarlot()) deaths.push(ns.wolfTarget);
-      if (harlot && away && ns.harlotAt === ns.wolfTarget) deaths.push(harlot.id);
+    const out = this.wolfOutcome();
+    if (!ns.healed) deaths.push(...out.kills);
+    if (out.elder) this.player(out.elder).lives--;
+    if (out.convert) {
+      this.convertToWolf(this.player(out.convert),
+        'Die Werwölfe haben dich in der Nacht angegriffen – doch statt zu sterben, hat dich der Fluch verwandelt. Du bist jetzt ein Werwolf! Ab der nächsten Nacht jagst du mit dem Rudel.');
     }
     if (harlot && away && this.settings.harlotDiesAtWolf) {
       const host = this.player(ns.harlotAt);
@@ -672,7 +795,7 @@ class Game {
     const deaths = this.resolveNight();
     // Neuigkeiten, die den ganzen Tag auf jedem Handy stehen bleiben
     this.news = { day: this.dayNum, items: [], quiet: !deaths.length };
-    await this.narrate(say('morning'));
+    await this.narrate(say('morning'), 1500, 'morning');
     if (!deaths.length) {
       this.addLog(`Nacht ${this.nightNum}: Niemand ist gestorben.`);
       await this.narrate(say('noDeath'));
@@ -680,6 +803,13 @@ class Game {
       await this.killPlayers(deaths, 'night');
     }
     if (await this.checkWin()) return;
+
+    const raven = this.ns.raven ? this.player(this.ns.raven) : null;
+    this.ravenMark = raven && raven.alive ? raven.id : null;
+    if (this.ravenMark) {
+      this.addNews({ text: `🐦‍⬛ Der Rabe sitzt auf dem Dach von ${raven.name}: 2 Stimmen gegen ${raven.name} in der Abstimmung.` });
+      await this.narrate(say('ravenMark', raven.name), 1500, 'raven');
+    }
 
     this.step = 'discussion';
     await this.narrate(say('discussion'), 500);
@@ -695,6 +825,11 @@ class Game {
     await this.voteRound(null, 1);
     if (this.winner) return;
     await this.checkWin();
+  }
+
+  ravenBonus(round) {
+    const id = this.ravenMark;
+    return round === 1 && id && this.player(id) && this.player(id).alive ? id : null;
   }
 
   async voteRound(candidates, round) {
@@ -726,12 +861,16 @@ class Game {
       onSkip: (cur) => cur.finish(cur.data.votes),
     });
 
-    const { top, max } = tally(Object.values(votes).filter((v) => v !== 'none'));
+    // Der Rabe: 2 Zusatzstimmen gegen den markierten Spieler (nur in der ersten Runde)
+    const bonus = this.ravenBonus(round);
+    const counted = Object.values(votes).filter((v) => v !== 'none');
+    if (bonus) counted.push(bonus, bonus);
+    const { top, max } = tally(counted);
     const record = {
       day: this.dayNum,
       round,
       votes: voters.map((v) => ({ voter: v, target: votes[v] || null })),
-      mode: this.settings.voteMode,
+      bonus,
       result: !top.length ? { kind: 'none' } : top.length > 1 ? { kind: round === 1 ? 'runoff' : 'tie' } : { kind: 'lynch', id: top[0], count: max },
     };
     this.voteHistory.push(record);
@@ -749,7 +888,7 @@ class Game {
       return;
     }
     const victim = this.player(top[0]);
-    await this.narrate(this.settings.voteMode === 'anonymous' ? say('lynchAnon', victim.name) : say('lynch', victim.name, max));
+    await this.narrate(say('lynch', victim.name, max), 1500, 'gallows');
     if (victim.role === 'narr') {
       victim.alive = false;
       this.addNews({ id: victim.id, name: victim.name, how: 'wurde gehängt' });
@@ -781,10 +920,17 @@ class Game {
       }
     }
 
-    const reveal = (p) => (this.settings.revealRoles ? ` ${say('reveal', p.name, ROLES[p.role].name)}` : '');
+    const reveal = (p) => (this.settings.revealRoles ? ` ${say('reveal', p.name, this.roleName(p))}` : '');
+
+    // Stirbt das Vorbild des wilden Kindes, wird das Kind zum Werwolf
+    for (const d of died) {
+      for (const kid of this.players.filter((k) => k.alive && k.role === 'wildeskind' && k.model === d.p.id)) {
+        this.convertToWolf(kid, `Dein Vorbild ${d.p.name} ist gestorben. Die Wildnis in dir erwacht – du bist jetzt ein Werwolf! Ab der nächsten Nacht jagst du mit dem Rudel.`);
+      }
+    }
     if (cause === 'night') {
       const direct = died.filter((d) => !d.grief).length;
-      await this.narrate(say('victims', direct), 800);
+      await this.narrate(say('victims', direct), 800, 'bell');
     }
     for (const d of died) {
       let text;
@@ -819,7 +965,7 @@ class Game {
     if (!target) {
       await this.narrate(say('hunterMiss'));
     } else {
-      await this.narrate(say('hunterShot'), 800);
+      await this.narrate(say('hunterShot'), 800, 'shot');
       await this.killPlayers([target], 'hunter');
     }
     this.step = prev;
@@ -872,7 +1018,7 @@ class Game {
     this.step = null;
     this.current = null;
     this.addLog(winner.title, 'win');
-    await this.narrate(winner.text, 0);
+    await this.narrate(winner.text, 0, winner.team === 'wolf' ? 'wolfwin' : 'win');
   }
 
   handleAction(player, action) {
@@ -969,6 +1115,26 @@ class Game {
           canPoison: this.potions.poison,
           choices: others((x) => x.id !== p.id),
         };
+      case 'wildeskind':
+        return {
+          ...base, kind: 'select', title: '🧒 Wähle dein Vorbild',
+          text: 'Solange dein Vorbild lebt, gehörst du zum Dorf. Stirbt es, wirst du zum Werwolf.',
+          choices: c.data.choices, min: 1, max: 1, confirmLabel: 'Das ist mein Vorbild',
+        };
+      case 'beschuetzer':
+        return {
+          ...base, kind: 'select', title: '🛡️ Wen beschützt du heute?',
+          text: p.lastProtected && this.player(p.lastProtected)
+            ? `Diese Person überlebt einen Angriff der Werwölfe. ${this.player(p.lastProtected).name} hast du letzte Nacht beschützt – heute nicht nochmal.`
+            : 'Diese Person überlebt heute Nacht einen Angriff der Werwölfe. Du darfst auch dich selbst wählen.',
+          choices: c.data.choices, min: 1, max: 1, confirmLabel: 'Beschützen',
+        };
+      case 'rabe':
+        return {
+          ...base, kind: 'select', title: '🐦‍⬛ Auf wessen Dach landest du?',
+          text: 'Dieser Spieler startet morgen mit 2 Stimmen gegen sich in die Abstimmung. Das ganze Dorf erfährt davon.',
+          choices: c.data.choices, min: 1, max: 1, confirmLabel: 'Hier lande ich',
+        };
       case 'jaeger':
         return {
           ...base, kind: 'select', title: '🏹 Dein letzter Schuss',
@@ -1018,6 +1184,12 @@ class Game {
         lover: p.lover && this.player(p.lover) ? { id: p.lover, name: this.player(p.lover).name } : null,
         pack: p.role === 'werwolf' ? this.players.filter((x) => x.role === 'werwolf' && x.id !== p.id).map((x) => x.name) : null,
         potions: p.role === 'hexe' ? this.potions : null,
+        origRole: p.origRole ? { key: p.origRole, ...ROLES[p.origRole] } : null,
+        notices: p.notices || [],
+        model: p.model && this.player(p.model) ? { name: this.player(p.model).name, alive: this.player(p.model).alive } : null,
+        lives: p.role === 'dorfaeltester' ? p.lives : null,
+        known: Object.entries(p.known || {}).map(([id, role]) => ({ name: this.player(id) ? this.player(id).name : '?', role })),
+        lovers: p.role === 'amor' && this.lovers ? this.lovers.map((id) => this.player(id).name) : null,
       },
       players: this.players.map((x) => {
         const seeRole = this.canSeeRole(p, x);
@@ -1030,7 +1202,9 @@ class Game {
           connected: x.connected,
           isHost: x.id === this.hostId,
           isYou: x.id === p.id,
-          role,
+          role, // was DU über diese Person weißt (privat)
+          // was ALLE wissen (öffentlich): aufgedeckte Rolle eines Toten bzw. Spielende
+          publicRole: this.phase === 'end' || (!x.alive && this.settings.revealRoles) ? x.role : null,
           lover: this.canSeeLover(p, x),
           winner: this.winner ? this.winner.winners.includes(x.id) : false,
         };
@@ -1046,8 +1220,11 @@ class Game {
       const mode = this.settings.voteMode;
       const counts = {};
       for (const t of Object.values(c.data.votes)) if (t !== 'none') counts[t] = (counts[t] || 0) + 1;
+      const bonus = this.ravenBonus(c.data.round);
+      if (bonus) counts[bonus] = (counts[bonus] || 0) + 2;
       view.vote = {
         mode,
+        bonus: bonus ? { id: bonus, name: this.player(bonus).name } : null,
         round: c.data.round,
         candidates: c.data.candidates,
         votes: mode === 'open' ? c.data.votes : {},
@@ -1072,21 +1249,20 @@ class Game {
             byTarget.get(target).push(name(voter));
           }
         }
-        const open = r.mode === 'open';
-        const anon = r.mode === 'anonymous';
+        // Nach der Abstimmung wird immer aufgedeckt, wer wen gewählt hat –
+        // „anonym“ gilt nur, solange abgestimmt wird.
+        if (r.bonus && !byTarget.has(r.bonus)) byTarget.set(r.bonus, []);
         const result = r.result.kind === 'lynch' ? { ...r.result, name: name(r.result.id) } : { ...r.result };
-        if (anon) delete result.count;
         return {
           day: r.day,
           round: r.round,
-          mode: r.mode,
           result,
-          targets: anon ? [] : [...byTarget]
-            .map(([id, voters]) => ({ id, name: name(id), count: voters.length, voters: open ? voters : null }))
+          bonus: r.bonus ? name(r.bonus) : null,
+          targets: [...byTarget]
+            .map(([id, voters]) => ({ id, name: name(id), count: voters.length + (id === r.bonus ? 2 : 0), voters, raven: id === r.bonus }))
             .sort((a, b) => b.count - a.count),
-          abstain: open ? abstain : null,
-          abstainCount: anon ? null : abstain.length,
-          missing: open ? missing : null,
+          abstain,
+          missing,
         };
       });
     }

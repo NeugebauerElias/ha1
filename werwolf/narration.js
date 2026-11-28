@@ -32,6 +32,34 @@ const T = {
     'Die Verliebten schließen die Augen und träumen voneinander.',
     'Die Verliebten schlafen wieder ein. Hoffentlich bleibt ihre Liebe nicht von kurzer Dauer.',
   ],
+  childWake: [
+    'Das wilde Kind erwacht. Aufgewachsen bei den Wölfen im Wald, sucht es sich nun ein Vorbild unter den Menschen. Wähle weise.',
+    'Das wilde Kind öffnet die Augen. Wem willst du nacheifern? Solange dein Vorbild lebt, bleibst du ein Mensch.',
+  ],
+  childSleep: [
+    'Das wilde Kind rollt sich zusammen und schläft wieder ein.',
+    'Das wilde Kind hat gewählt und schläft ein. Hoffentlich lebt sein Vorbild lange.',
+  ],
+  protectorWake: [
+    'Der Beschützer erwacht und greift nach seinem Schild. Wessen Tür bewachst du heute Nacht?',
+    'Der Beschützer öffnet die Augen. Ein Leben kannst du heute Nacht retten. Wen beschützt du?',
+  ],
+  protectorSleep: [
+    'Der Beschützer bezieht Stellung, und schläft im Stehen ein.',
+    'Der Schild ist erhoben. Der Beschützer schließt die Augen.',
+  ],
+  ravenWake: [
+    'Krah! Der Rabe erwacht und breitet seine schwarzen Flügel aus. Auf wessen Dach lässt er sich nieder?',
+    'Der Rabe öffnet die Augen. Wen hältst du für verdächtig? Morgen wird das ganze Dorf davon erfahren.',
+  ],
+  ravenSleep: [
+    'Der Rabe hat sein Ziel gefunden und schläft ein.',
+    'Der Rabe faltet die Flügel und schließt die Augen.',
+  ],
+  ravenMark: [
+    (name) => `Auf dem Dach von ${name} sitzt ein schwarzer Rabe und krächzt. Ein böses Omen! ${name} geht mit zwei Stimmen Rückstand in die Abstimmung.`,
+    (name) => `Krah! Der Rabe hat sich auf das Haus von ${name} gesetzt. Bei der Abstimmung zählen zwei Stimmen gegen ${name}.`,
+  ],
   seerWake: [
     'Die Seherin erwacht. Ihre Kristallkugel beginnt zu leuchten. Seherin, wessen wahres Gesicht willst du heute Nacht sehen?',
     'Die Seherin öffnet die Augen. Die Nebel lichten sich, die Geister flüstern. Wähle, wessen Geheimnis du lüften möchtest.',
@@ -119,10 +147,6 @@ const T = {
   lynch: [
     (name, votes) => `Das Urteil ist gefallen. Mit ${votes} ${votes === 1 ? 'Stimme' : 'Stimmen'} schickt das Dorf ${name} an den Galgen.`,
     (name, votes) => `${votes} ${votes === 1 ? 'Finger zeigt' : 'Finger zeigen'} auf ${name}. Es gibt kein Zurück. ${name} wird gehängt.`,
-  ],
-  lynchAnon: [
-    (name) => `Die Stimmen sind gezählt. Das Dorf schickt ${name} an den Galgen.`,
-    (name) => `Das Urteil ist gefallen. Wer wie gestimmt hat, bleibt im Dunkeln. ${name} wird gehängt.`,
   ],
   hunterWake: [
     (name) => `Doch ${name} war der Jäger! Mit letzter Kraft greift ${name} nach dem Gewehr.`,

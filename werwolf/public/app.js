@@ -88,6 +88,18 @@
     if (v === null || v === undefined) return !!(state && state.you.isHost);
     return !!v;
   }
+  function sfxOn() {
+    const v = store.get('ww_sfx');
+    if (v === null || v === undefined) return !!(state && state.you.isHost);
+    return !!v;
+  }
+
+  function playSfx(name) {
+    if (!name || !sfxOn() || !window.WerwolfSFX) return;
+    unlockAudio();
+    window.WerwolfSFX.play(audioCtx, name);
+  }
+
   function chimeOn() {
     const v = store.get('ww_chime');
     return v === null || v === undefined ? true : !!v;
@@ -203,6 +215,7 @@
     const prevKey = state && state.prompt ? state.prompt.key : null;
     const prevPhase = state ? state.phase : null;
     state = s;
+    if (prevPhase !== s.phase) ui.peek = false; // Rollenkarte nie offen in die nächste Phase mitnehmen
     if (prevPhase === 'night' && s.phase === 'day') {
       // Morgen: alle dürfen die Augen öffnen
       if (vibrateOn() && navigator.vibrate) navigator.vibrate([400, 150, 400]);
@@ -233,7 +246,10 @@
       if (state) state.narration = n;
       render();
     }
-    speech.speak(n.text);
+    playSfx(n.sfx);
+    const delay = n.sfx && window.WerwolfSFX ? window.WerwolfSFX.DURATION[n.sfx] || 0 : 0;
+    clearTimeout(speech.delayTimer);
+    speech.delayTimer = setTimeout(() => speech.speak(n.text), delay);
   });
 
   socket.on('kicked', () => {
@@ -279,6 +295,7 @@
       <div class="topbar">
         <div class="title">${title}</div>
         ${connected ? '' : '<span class="badge pulse">⚠️ Verbinde…</span>'}
+        ${state && (state.phase === 'night' || state.phase === 'day') ? `<button class="ghost icon ${ui.peek ? 'on' : ''}" data-act="peek" title="Meine Rolle">👁</button>` : ''}
         <button class="ghost icon" data-act="speaker" title="Erzähler-Stimme">${sp ? '🔊' : '🔇'}</button>
         <button class="ghost icon" data-act="menu" title="Menü">☰</button>
       </div>`;
@@ -385,9 +402,9 @@
         ${toggle('harlotDiesAtWolf', 'Dorfnutte stirbt beim Werwolf', 'Schläft sie bei einem Werwolf, wird sie gefressen.')}
         <div class="setting-block">
           <div class="txt">🗳️ Abstimmung<small>${{
-            anonymous: 'Geheim: Man sieht nur, wer gehängt wird – nicht wer wen gewählt hat und nicht wie viele Stimmen.',
-            count: 'Man sieht, wie viele Stimmen jeder bekommt – aber nicht von wem.',
-            open: 'Alle sehen live und danach, wer wen gewählt hat.',
+            anonymous: 'Während der Abstimmung sieht niemand etwas. Danach wird aufgedeckt, wer wen gewählt hat.',
+            count: 'Während der Abstimmung sieht man nur die Stimmenzahl. Danach wird aufgedeckt, wer wen gewählt hat.',
+            open: 'Alle sehen live, wer wen wählt.',
           }[s.settings.voteMode] || ''}</small></div>
           <div class="seg ${me.isHost ? '' : 'disabled'}">
             ${[['anonymous', '🕶️ Anonym'], ['count', '🔢 Nur Anzahl'], ['open', '👀 Offen']].map(([k, label]) => `
@@ -484,6 +501,7 @@
 
     return `
       ${topbar(title)}
+      ${ui.peek ? secretPanel() : ''}
       ${narrator()}
       ${s.stepLabel && night ? `<div class="stepline">${esc(s.stepLabel)}…</div>` : ''}
       ${!night ? viewNews() : ''}
@@ -510,6 +528,31 @@
         ${n.quiet ? '<li class="news-info">🌅 In der Nacht ist niemand gestorben.</li>' : ''}
         ${rows || (n.quiet ? '' : '<li class="news-info pulse">Wird gleich verkündet…</li>')}
       </ul>
+    </div>`;
+  }
+
+  // Alles, was nur DU wissen darfst – erscheint nur, wenn du aktiv auf 👁 tippst
+  function secretPanel() {
+    const me = state.you;
+    const r = me.role;
+    if (!r) return '';
+    const li = [];
+    if (me.origRole) li.push(`Früher warst du ${esc(me.origRole.icon)} ${esc(me.origRole.name)}.`);
+    for (const n of me.notices || []) li.push(`<b>${esc(n)}</b>`);
+    if (me.pack && me.pack.length) li.push(`🐺 Dein Rudel: ${me.pack.map(esc).join(', ')}`);
+    if (me.pack && !me.pack.length && r.key === 'werwolf') li.push('🐺 Du bist der einzige Werwolf.');
+    if (me.lover) li.push(`💞 Du bist verliebt in ${esc(me.lover.name)}.`);
+    if (me.lovers) li.push(`💘 Du hast ${me.lovers.map(esc).join(' und ')} verliebt.`);
+    if (me.potions) li.push(`🧪 Heiltrank: ${me.potions.heal ? 'noch da' : 'verbraucht'} · Gifttrank: ${me.potions.poison ? 'noch da' : 'verbraucht'}`);
+    if (me.model) li.push(`🧒 Dein Vorbild: ${esc(me.model.name)}${me.model.alive ? '' : ' (tot)'}`);
+    if (me.lives !== null && me.lives !== undefined) li.push(`👴 Extraleben gegen Wölfe: ${me.lives ? 'noch da' : 'verbraucht'}`);
+    if (me.known && me.known.length) li.push(`🔮 Deine Visionen: ${me.known.map((k) => `${esc(k.name)} = ${esc(roleLabel(k.role))}`).join(', ')}`);
+    return `<div class="card secret ${r.key === 'werwolf' ? 'wolf' : ''}" data-act="peek">
+      <div class="row"><div class="secret-icon">${r.icon}</div>
+        <div class="grow"><div class="muted small">Deine Rolle</div><h2 style="margin:0">${esc(r.name)}</h2></div>
+        <span class="muted small">tippen zum Verbergen</span></div>
+      <p class="small" style="margin-top:10px">${esc(r.desc)}</p>
+      ${li.length ? `<ul class="secret-list">${li.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
     </div>`;
   }
 
@@ -618,12 +661,13 @@
       const done = v ? v.done : 0;
       const total = v ? v.voters.length : 0;
       const modeHint = v && v.mode === 'anonymous'
-        ? '🕶️ Geheime Abstimmung: niemand sieht, wer wen wählt.'
-        : v && v.mode === 'count' ? '🔢 Man sieht nur, wie viele Stimmen jemand hat – nicht von wem.' : '👀 Offene Abstimmung: alle sehen, wer wen wählt.';
+        ? '🕶️ Geheime Abstimmung: niemand sieht, wer wen wählt – erst danach wird aufgedeckt.'
+        : v && v.mode === 'count' ? '🔢 Man sieht nur, wie viele Stimmen jemand hat – wer wen gewählt hat, kommt danach raus.' : '👀 Offene Abstimmung: alle sehen live, wer wen wählt.';
       return `<div class="card prompt">
         <h2>${esc(pr.title)}</h2>
         <p class="muted">Tippe auf den Spieler, den du hängen willst. Du kannst deine Stimme ändern, bis alle abgestimmt haben.</p>
         <p class="small">${modeHint}</p>
+        ${v && v.bonus ? `<p class="small">🐦‍⬛ Der Rabe gibt ${esc(v.bonus.name)} 2 Stimmen extra.</p>` : ''}
         ${choiceGrid(pr.choices, { selected: pr.selected ? [pr.selected] : [], counts })}
         <button class="block ${pr.selected === 'none' ? '' : 'ghost'}" data-act="abstain">🤐 Enthalten</button>
         <p class="center muted small" style="margin-top:10px">
@@ -640,13 +684,17 @@
     const votesFor = {};
     if (v) for (const [voter, t] of Object.entries(v.votes)) if (t !== 'none') (votesFor[t] = votesFor[t] || []).push(pname(voter));
     const voteCounts = v ? v.counts : {};
+    // Private Infos (Rudel, Verliebte, Visionen) nur beim aktiven Nachschauen,
+    // als Toter oder am Spielende – sonst verrät ein Blick aufs Handy die Rolle.
+    const showSecret = ui.peek || !s.you.alive || s.phase === 'end';
     const cards = s.players.map((p) => {
-      const r = p.role ? roleLabel(p.role) : '';
+      const shownRole = showSecret ? p.role : p.publicRole;
+      const r = shownRole ? roleLabel(shownRole) : '';
       const vf = votesFor[p.id] || [];
       const vc = voteCounts[p.id] || 0;
       return `<div class="pcard ${p.alive ? '' : 'dead'} ${p.isYou ? 'you' : ''} ${p.winner ? 'win' : ''}">
         <span class="dot ${p.connected ? '' : 'off'}" title="${p.connected ? 'online' : 'offline'}"></span>
-        <div class="pn">${p.alive ? '' : '💀 '}${esc(p.name)}${p.lover ? ' 💞' : ''}</div>
+        <div class="pn">${p.alive ? '' : '💀 '}${esc(p.name)}${p.lover && showSecret ? ' 💞' : ''}</div>
         <div class="pr">${p.isYou && !ui.peek && s.phase !== 'end' ? '<span class="youchip" data-act="peek">👁 Rolle zeigen</span>' : esc(r) || (p.isHost ? '👑 Host' : '&nbsp;')}</div>
         ${vc ? `<div class="votes"><span class="vcount">${vc}×</span> ${vf.map(esc).join(', ')}</div>` : ''}
       </div>`;
@@ -666,24 +714,22 @@
         : r.result.kind === 'runoff' ? '⚖️ Gleichstand → Stichwahl'
           : r.result.kind === 'tie' ? '⚖️ Erneuter Gleichstand – niemand gehängt'
             : '🤷 Niemand gehängt';
-      const rows = r.targets.map((t) => `
-        <li><b>${esc(t.name)}</b> <span class="vcount">${t.count}×</span>
-          ${t.voters ? `<br><span class="muted small">← ${t.voters.map(esc).join(', ')}</span>` : ''}</li>`).join('');
-      const extra = r.mode === 'anonymous'
-        ? '<li class="muted small">🕶️ Geheime Abstimmung – nur das Ergebnis ist bekannt.</li>'
-        : [
-          r.abstain && r.abstain.length ? `<li class="muted small">🤐 Enthalten: ${r.abstain.map(esc).join(', ')}</li>` : '',
-          !r.abstain && r.abstainCount ? `<li class="muted small">🤐 Enthaltungen: ${r.abstainCount}</li>` : '',
-          r.missing && r.missing.length ? `<li class="muted small">⏳ Nicht abgestimmt: ${r.missing.map(esc).join(', ')}</li>` : '',
-        ].join('');
+      const rows = r.targets.map((t) => {
+        const who = [...t.voters.map(esc), ...(t.raven ? ['🐦‍⬛ Rabe (+2)'] : [])];
+        return `<li><b>${esc(t.name)}</b> <span class="vcount">${t.count}×</span>
+          ${who.length ? `<br><span class="muted small">← ${who.join(', ')}</span>` : ''}</li>`;
+      }).join('');
+      const extra = [
+        r.abstain.length ? `<li class="muted small">🤐 Enthalten: ${r.abstain.map(esc).join(', ')}</li>` : '',
+        r.missing.length ? `<li class="muted small">⏳ Nicht abgestimmt: ${r.missing.map(esc).join(', ')}</li>` : '',
+      ].join('');
       const open = latestOpen && i === hist.length - 1 && r.day === state.dayNum;
       return `<details class="vote-rec" ${open ? 'open' : ''}>
         <summary>Tag ${r.day}${r.round > 1 ? ' · Stichwahl' : ''}: ${res}</summary>
         <ul class="vote-list">${rows}${extra}</ul>
       </details>`;
     }).join('');
-    const title = state.settings.voteMode === 'open' ? '🗳️ Wer hat wen gewählt?' : '🗳️ Abstimmungen';
-    return `<div class="card"><h3>${title}</h3>${items}</div>`;
+    return `<div class="card"><h3>🗳️ Wer hat wen gewählt?</h3>${items}</div>`;
   }
 
   function viewLog() {
@@ -728,6 +774,11 @@
           <div class="switch ${speakerOn() ? 'on' : ''}"></div>
         </div>
         <button class="ghost block small" data-act="testVoice">Stimme testen</button>
+        <div class="toggle" data-act="sfx">
+          <div class="txt">🎵 Geräusche auf diesem Gerät<small>Wolfsheulen, Hexenkessel, quietschendes Bett … Am besten auf demselben Gerät wie die Stimme.</small></div>
+          <div class="switch ${sfxOn() ? 'on' : ''}"></div>
+        </div>
+        <button class="ghost block small" data-act="testSfx">Geräusche testen</button>
         <div class="toggle" data-act="vibrate">
           <div class="txt">📳 Vibrieren, wenn ich dran bin</div>
           <div class="switch ${vibrateOn() ? 'on' : ''}"></div>
@@ -788,6 +839,22 @@
         if (vibrateOn() && navigator.vibrate) navigator.vibrate(100);
         render();
         break;
+      case 'sfx':
+        store.set('ww_sfx', !sfxOn());
+        if (sfxOn()) playSfx('howl');
+        render();
+        break;
+      case 'testSfx': {
+        if (!sfxOn()) store.set('ww_sfx', true);
+        const demo = ['howl', 'witch', 'bed', 'seer', 'raven', 'shield', 'bell'];
+        demo.reduce((t, name) => {
+          setTimeout(() => playSfx(name), t);
+          return t + window.WerwolfSFX.DURATION[name] + 300;
+        }, 0);
+        toast('🐺 Werwolf · 🧪 Hexe · 💋 Bett · 🔮 Seherin · 🐦‍⬛ Rabe · 🛡️ Schild · 🔔 Totenglocke');
+        render();
+        break;
+      }
       case 'chime':
         store.set('ww_chime', !chimeOn());
         chime();
@@ -835,9 +902,10 @@
         break;
       case 'flip': ui.peek = !ui.peek; render(); break;
       case 'peek':
-        ui.peek = true; render();
+        ui.peek = !ui.peek;
+        render();
         clearTimeout(ui.peekTimer);
-        ui.peekTimer = setTimeout(() => { ui.peek = false; render(); }, 3500);
+        if (ui.peek) ui.peekTimer = setTimeout(() => { ui.peek = false; render(); }, 8000);
         break;
       case 'ready':
         act({ ready: true });

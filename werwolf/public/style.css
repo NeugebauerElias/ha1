@@ -300,3 +300,11 @@ details summary { cursor: pointer; font-weight: 600; }
 .seg button.on { background: var(--accent); color: var(--accent-text); }
 .seg.disabled button:disabled { opacity: 1; cursor: default; }
 .seg.disabled button:not(.on) { opacity: .55; }
+
+/* ---------- Geheim-Panel (nur beim aktiven Nachschauen) ---------- */
+.secret { border-color: var(--accent); cursor: pointer; animation: pop .25s ease; }
+.secret.wolf { background: linear-gradient(160deg, rgba(110,31,34,.92), rgba(32,11,16,.92)); }
+.secret-icon { font-size: 2.6rem; width: 52px; text-align: center; }
+.secret-list { margin: 8px 0 0; padding-left: 18px; font-size: .92rem; }
+.secret-list li { margin: 4px 0; }
+.topbar button.on { background: var(--accent); color: var(--accent-text); }

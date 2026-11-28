@@ -29,17 +29,29 @@ Wer die Seite neu lädt oder das Handy sperrt, landet automatisch wieder im Spie
 | 🏹 Jäger | Nimmt beim Tod einen Spieler mit. |
 | 🃏 Narr | Gewinnt allein, wenn er am Tag gehängt wird. |
 | 💋 Dorfnutte | Schläft jede Nacht bei jemandem (oder zuhause). Wird sie zuhause angegriffen, während sie weg ist, überlebt sie. Schläft sie beim Opfer der Wölfe oder (abschaltbar) bei einem Werwolf, stirbt sie. |
+| 🛡️ Beschützer | Beschützt jede Nacht einen Spieler vor den Wölfen (nicht zweimal hintereinander denselben). |
+| 🐦‍⬛ Rabe | Markiert jede Nacht einen Spieler – der startet am Tag mit 2 Stimmen gegen sich. |
+| 👴 Dorfältester | Überlebt den ersten Angriff der Werwölfe. |
+| 🧒 Wildes Kind | Wählt in Nacht 1 ein Vorbild. Stirbt es, wird das Kind zum Werwolf. |
+| 😈 Verfluchter | Wird er von den Wölfen angegriffen, stirbt er nicht, sondern wird selbst zum Werwolf. |
 | 🧑‍🌾 Dorfbewohner | Keine Fähigkeit, füllt die restlichen Plätze. |
 
-**Nachtreihenfolge:** Amor → Verliebte (nur 1. Nacht) → Seherin → Dorfnutte → Werwölfe → Hexe.
+**Nachtreihenfolge:** Amor → Verliebte → Wildes Kind (diese drei nur in der 1. Nacht) → Seherin → Beschützer → Dorfnutte → Rabe → Werwölfe → Hexe.
+Die Hexe sieht nur ein Opfer, wenn der Angriff wirklich jemanden töten würde (nicht bei geschütztem Spieler, abwesender Dorfnutte, Dorfältestem oder Verfluchtem).
 Ist eine Rolle tot, wird ihr Schritt trotzdem mit zufälliger Dauer angesagt, damit niemand es am Timing merkt.
 
 **Abstimmung:** Wer die meisten Stimmen hat, wird gehängt. Bei Gleichstand gibt es eine Stichwahl, bei erneutem Gleichstand stirbt niemand.
 
 **Einstellungen (Lobby):** Rollen der Toten aufdecken · Tote sehen alle Rollen · Dorfnutte stirbt beim Werwolf · Abstimmung:
-- 🕶️ **Anonym:** Man sieht nur, wer gehängt wird.
-- 🔢 **Nur Anzahl:** Man sieht, wie viele Stimmen jeder hat, aber nicht von wem.
-- 👀 **Offen:** Alle sehen live und danach, wer wen gewählt hat.
+- 🕶️ **Anonym:** Während der Abstimmung sieht niemand etwas.
+- 🔢 **Nur Anzahl:** Während der Abstimmung sieht man nur die Stimmenzahl.
+- 👀 **Offen:** Alle sehen live, wer wen wählt.
+
+Nach jeder Abstimmung wird in allen Modi aufgedeckt, wer wen gewählt hat.
+
+**Geheimes bleibt geheim:** Auf dem Handy steht nichts, was die eigene Rolle verrät (keine Wolfs-Kollegen, keine Herzen, keine Visionen). Wer nachschauen will, tippt oben auf 👁 – die Karte verschwindet nach 8 Sekunden von selbst.
+
+**Geräusche:** Wolfsheulen, Hexenkessel, quietschendes Bett, Rabe, Totenglocke, Schuss … Sie werden im Browser erzeugt und laufen auf dem Gerät, auf dem im Menü ☰ „🎵 Geräusche“ an ist (beim Host standardmäßig).
 
 ## Lokal starten (z. B. im WLAN)
 

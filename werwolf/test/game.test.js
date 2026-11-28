@@ -24,7 +24,10 @@ async function setup(roles, settings = {}) {
     roles: { werwolf: counts.werwolf || 1, seherin: 0, hexe: 0, amor: 0, jaeger: 0, narr: 0, dorfnutte: 0 },
   });
   g.hostCommand(g.players[0], 'start');
-  for (const p of g.players) p.role = roles[p.name];
+  for (const p of g.players) {
+    p.role = roles[p.name];
+    p.lives = p.role === 'dorfaeltester' ? 1 : 0;
+  }
   g.roleSetup = counts;
   const P = (n) => g.players.find((p) => p.name === n);
   const step = () => g.current && g.current.step;
@@ -311,7 +314,7 @@ test('Nach der Abstimmung sieht jeder, wer wen gewählt hat', async () => {
   assert.deepEqual(h[0].abstain, ['D']);
 });
 
-test('Abstimmungsmodus: anonym verrät nichts, Anzahl nur Zahlen, offen alles', async () => {
+test('Abstimmungsmodus: live anonym/Anzahl/offen, danach immer aufgedeckt', async () => {
   for (const mode of ['anonymous', 'count', 'open']) {
     const { g, P, act, id, startVote } = await setup({
       W: 'werwolf', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner', D: 'dorfbewohner',
@@ -335,18 +338,10 @@ test('Abstimmungsmodus: anonym verrät nichts, Anzahl nur Zahlen, offen alles', 
     const view = g.viewFor(P('D'));
     const h = view.voteHistory[0];
     assert.equal(h.result.name, 'W');
-    if (mode === 'anonymous') {
-      assert.deepEqual(h.targets, []);
-      assert.equal(h.result.count, undefined);
-      assert.equal(h.abstain, null);
-    } else if (mode === 'count') {
-      assert.equal(h.targets[0].count, 3);
-      assert.equal(h.targets[0].voters, null);
-      assert.equal(h.abstainCount, 1);
-    } else {
-      assert.deepEqual(h.targets[0].voters.sort(), ['B', 'C', 'D']);
-      assert.deepEqual(h.abstain, ['W']);
-    }
+    // Nach der Abstimmung wird in jedem Modus aufgedeckt, wer wen gewählt hat
+    assert.equal(h.targets[0].count, 3);
+    assert.deepEqual(h.targets[0].voters.sort(), ['B', 'C', 'D']);
+    assert.deepEqual(h.abstain, ['W']);
   }
 });
 
@@ -358,4 +353,94 @@ test('Abstimmungsmodus lässt sich nur mit gültigen Werten setzen', () => {
   assert.equal(g.settings.voteMode, 'anonymous');
   g.hostCommand(g.players[0], 'settings', { voteMode: 'quatsch' });
   assert.equal(g.settings.voteMode, 'anonymous');
+});
+
+test('Beschützer rettet vor den Wölfen; Hexe sieht dann kein Opfer', async () => {
+  const { g, P, act, id, startVote } = await setup({
+    W: 'werwolf', S: 'beschuetzer', H: 'hexe', A: 'dorfbewohner', B: 'dorfbewohner',
+  });
+  await act('S', 'beschuetzer', { target: id('A') });
+  await act('W', 'werwolf', { target: id('A') });
+  await until(() => g.current && g.current.step === 'hexe', 'hexe');
+  assert.equal(g.viewFor(P('H')).prompt.victim, null);
+  await act('H', 'hexe', {});
+  await startVote();
+  assert.equal(P('A').alive, true);
+});
+
+test('Beschützer darf nicht zweimal hintereinander denselben schützen', async () => {
+  const { g, P, act, id, startVote, voteAll } = await setup({
+    W: 'werwolf', S: 'beschuetzer', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner',
+  });
+  await act('S', 'beschuetzer', { target: id('A') });
+  await act('W', 'werwolf', { target: id('B') });
+  await startVote();
+  await voteAll({ W: null, S: null, A: null, C: null });
+  await until(() => g.current && g.current.step === 'beschuetzer', 'nacht 2');
+  assert.ok(!g.viewFor(P('S')).prompt.choices.includes(id('A')));
+});
+
+test('Dorfältester überlebt den ersten Wolfsangriff, nicht den zweiten', async () => {
+  const { g, P, act, id, startVote, voteAll } = await setup({
+    W: 'werwolf', E: 'dorfaeltester', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner',
+  });
+  await act('W', 'werwolf', { target: id('E') });
+  await startVote();
+  assert.equal(P('E').alive, true);
+  await voteAll({ W: null, E: null, A: null, B: null, C: null });
+  await act('W', 'werwolf', { target: id('E') });
+  await startVote();
+  assert.equal(P('E').alive, false);
+});
+
+test('Verfluchter wird beim Wolfsangriff zum Werwolf und jagt dann mit', async () => {
+  const { g, P, act, id, startVote, voteAll } = await setup({
+    W: 'werwolf', V: 'verfluchter', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner', D: 'dorfbewohner',
+  });
+  await act('W', 'werwolf', { target: id('V') });
+  await startVote();
+  assert.equal(P('V').alive, true);
+  assert.equal(P('V').role, 'werwolf');
+  assert.equal(P('V').origRole, 'verfluchter');
+  assert.equal(g.viewFor(P('V')).you.notices.length, 1);
+  assert.equal(g.viewFor(P('W')).players.find((x) => x.name === 'V').role, 'werwolf', 'Rudel kennt ihn');
+  assert.equal(g.viewFor(P('A')).players.find((x) => x.name === 'V').role, null);
+  await voteAll({ W: null, V: null, A: null, B: null, C: null, D: null });
+  await until(() => g.current && g.current.step === 'werwolf', 'nacht 2 wölfe');
+  assert.deepEqual([...g.current.actors].sort(), [id('V'), id('W')].sort());
+});
+
+test('Wildes Kind wird zum Werwolf, wenn sein Vorbild stirbt', async () => {
+  const { g, P, act, id, startVote } = await setup({
+    W1: 'werwolf', W2: 'werwolf', K: 'wildeskind', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner', D: 'dorfbewohner',
+  });
+  await act('K', 'wildeskind', { target: id('A') });
+  await act('W1', 'werwolf', { target: id('A') });
+  await act('W2', 'werwolf', { target: id('A') });
+  await startVote();
+  assert.equal(P('A').alive, false);
+  assert.equal(P('K').role, 'werwolf');
+  assert.equal(P('K').origRole, 'wildeskind');
+});
+
+test('Rabe: 2 Zusatzstimmen gegen den markierten Spieler', async () => {
+  const { g, P, act, id, startVote, voteAll } = await setup({
+    W: 'werwolf', R: 'rabe', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner',
+  });
+  await act('R', 'rabe', { target: id('B') });
+  await act('W', 'werwolf', { target: id('A') });
+  await startVote();
+  assert.ok(g.viewFor(P('C')).news.items.some((i) => i.text && i.text.includes('Rabe')));
+  await until(() => g.current && g.current.step === 'vote', 'vote');
+  assert.equal(g.viewFor(P('C')).vote.counts[id('B')], 2);
+  // 2 Stimmen für W, 0 echte für B + 2 vom Raben -> Gleichstand -> Stichwahl
+  await voteAll({ W: null, R: 'W', B: 'W', C: null });
+  await until(() => g.current && g.current.step === 'vote' && g.current.data.round === 2, 'stichwahl');
+  // in der Stichwahl zählt der Rabe nicht mehr
+  await voteAll({ W: 'B', R: 'W', B: 'W', C: 'W' });
+  await until(() => g.phase === 'end', 'ende');
+  assert.equal(g.winner.team, 'village');
+  const h = g.viewFor(P('C')).voteHistory[0];
+  assert.equal(h.bonus, 'B');
+  assert.equal(h.targets.find((t) => t.name === 'B').count, 2);
 });
