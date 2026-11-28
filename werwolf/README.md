@@ -86,3 +86,20 @@ WERWOLF_SPEED=0.1 npm start       # Erzähler 10× schneller, praktisch zum Ausp
 - `game.js`: komplette Spiellogik und Erzähler-Ablauf
 - `server.js`: Express + Socket.io, Räume, Wiederverbinden, QR-Code
 - `public/`: Handy-Oberfläche (reines HTML/CSS/JS). Die Sprachausgabe nutzt die eingebaute Stimme des Browsers (Web Speech API).
+
+---
+
+# 🎭 Pantomime (gleicher Server)
+
+Unter **`/pantomime/`** läuft zusätzlich ein Pantomime-Spiel (z. B. `https://wolfys.onrender.com/pantomime/`).
+Ein Handy wandert reihum, alles läuft im Browser, und der Spielstand bleibt auch beim Neuladen erhalten.
+
+- Teams mit eigenen Namen (2–8), Zeit pro Runde 30–120 s
+- 16 Kategorien mit je ~42 Begriffen auf **Deutsch und Englisch** (668 pro Sprache), inkl. „Absurde Situationen“, „Redewendungen“ und **18+** (nur nach Bestätigung)
+- Schwierigkeit Leicht/Mittel/Schwer = 1/2/3 Punkte, filterbar
+- Pro Runde so viele Begriffe wie möglich; **einmal Überspringen** pro Runde, kostet 5 Sekunden
+- Spielende nach Zielpunktzahl oder Rundenzahl (jedes Team kommt gleich oft dran)
+- Auswertung nach jeder Runde, versehentliche Punkte lassen sich korrigieren
+- Countdown, Ticken in den letzten 10 Sekunden, Ding, Buzzer, Pause
+
+Die Begriffe stehen in `public/pantomime/words.js` und lassen sich dort leicht erweitern.
