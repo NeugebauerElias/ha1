@@ -188,6 +188,21 @@
       },
     },
     {
+      id: 'saufen', icon: '🍻',
+      de: {
+        name: 'Saufspiele & Kater',
+        1: 'Exen, Bier mit dem Feuerzeug öffnen, Kopfschmerztablette, Sonnenbrille am Morgen danach, Lallen, Schwanken, Kotzen, Katerfrühstück, Rollmops, Bierstiefel, Weinflasche entkorken, Bier zapfen, Strohhalm im Weinkarton, Schluckauf vom Sekt',
+        2: 'Kings Cup, Ich hab noch nie, Wahrheit oder Pflicht, Busfahrer, Bierkastenrennen, Bierbong, Wasserfall, Konterbier, Filmriss, Fotos vom Vorabend anschauen, Döner gegen den Kater, Auf den Badfliesen schlafen, Aspirin in Wasser auflösen, Die Kloschüssel umarmen',
+        3: 'Kotzen nach dem Döner, Die Welt dreht sich beim Hinlegen, Einen Fuß aus dem Bett gegen das Karussell, Nie wieder Alkohol schwören, Schuhe im Kühlschrank finden, Neben einem Leitkegel aufwachen, Auf einer fremden Couch aufwachen, Mit Edding im Gesicht aufwachen, Betrunken dem Ex schreiben, Den besten Freund nach Hause tragen, Bierdusche auf dem Festival, Verkatert auf der Arbeit, Beim Saufspiel die Regeln vergessen, Sonntags um 15 Uhr aufwachen',
+      },
+      en: {
+        name: 'Drinking Games & Hangovers',
+        1: 'Chugging, Opening a Beer with a Lighter, Painkiller, Sunglasses the Morning After, Slurring, Swaying, Throwing Up, Greasy Hangover Breakfast, Beer Boot, Uncorking a Wine Bottle, Pulling a Pint, Boxed Wine with a Straw, Champagne Hiccups, Jägerbomb',
+        2: 'Kings Cup, Never Have I Ever, Truth or Dare, Ride the Bus, Keg Stand, Beer Bong, Waterfall, Hair of the Dog, Blackout, Checking Photos from Last Night, Kebab Cure, Sleeping on the Bathroom Floor, Dissolving an Aspirin, Hugging the Toilet',
+        3: 'Throwing Up After a Kebab, The Room Spins When You Lie Down, One Foot on the Floor to Stop the Spins, Swearing Never to Drink Again, Finding Your Shoes in the Fridge, Waking Up Next to a Traffic Cone, Waking Up on a Stranger’s Couch, Waking Up with Marker on Your Face, Drunk-Texting Your Ex, Carrying Your Friend Home, Beer Shower at a Festival, Hungover at Work, Forgetting the Rules of the Drinking Game, Waking Up at 3 PM on Sunday',
+      },
+    },
+    {
       id: 'technik', icon: '📱',
       de: {
         name: 'Technik & Internet',
@@ -200,6 +215,21 @@
         1: 'Phone, Computer, TV, Camera, Headphones, Remote Control, Printer, Video Game, Calculator, Microphone, Flashlight, Alarm Clock, Robot Vacuum, Selfie Stick',
         2: 'Battery Dead, Searching for Wi-Fi, Laggy Video Call, Flying a Drone, VR Headset, Autocorrect, Forgotten Password, Installing an Update, Voice Message, Smartwatch, Cracked Screen, Selfie with a Filter, Online Shopping, Livestream',
         3: 'Artificial Intelligence, Blue Screen of Death, Accepting Cookies, Solving a Captcha, Cable Mess, Forgetting to Mute Yourself, Charging Cable Too Short, Shitstorm, Algorithm, Cryptocurrency, Doomscrolling, Unboxing Video, Group Chat with 200 Unread Messages, Restarting the Router',
+      },
+    },
+    {
+      id: 'games', icon: '🎮',
+      de: {
+        name: 'Videospiele',
+        1: 'Super Mario, Tetris, Pac-Man, Minecraft, Pokémon, Mario Kart, Angry Birds, FIFA, Snake auf dem Nokia, Pong, Wii-Sports-Bowling, Candy Crush, Fruit Ninja, Just Dance',
+        2: 'Sonic, Donkey Kong, Space Invaders, Guitar Hero, Street Fighter, Die Sims, Among Us, Flappy Bird, Temple Run, Subway Surfers, Pokémon Go, Call of Duty, GTA, Tamagotchi, Fortnite',
+        3: 'Zelda, Lara Croft, Assassin’s Creed, Need for Speed, Animal Crossing, World of Warcraft, Rocket League, Mortal Kombat, Game Over, Level Up, Endgegner, Vergessen zu speichern, Wild auf alle Knöpfe drücken, Extraleben einsammeln',
+      },
+      en: {
+        name: 'Video Games',
+        1: 'Super Mario, Tetris, Pac-Man, Minecraft, Pokémon, Mario Kart, Angry Birds, FIFA, Snake on a Nokia, Pong, Wii Sports Bowling, Candy Crush, Fruit Ninja, Just Dance',
+        2: 'Sonic, Donkey Kong, Space Invaders, Guitar Hero, Street Fighter, The Sims, Among Us, Flappy Bird, Temple Run, Subway Surfers, Pokémon Go, Call of Duty, GTA, Tamagotchi, Fortnite',
+        3: 'Zelda, Lara Croft, Assassin’s Creed, Need for Speed, Animal Crossing, World of Warcraft, Rocket League, Mortal Kombat, Game Over, Level Up, Final Boss, Forgetting to Save, Button Mashing, Collecting an Extra Life',
       },
     },
     {
