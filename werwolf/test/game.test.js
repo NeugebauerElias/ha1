@@ -310,3 +310,52 @@ test('Nach der Abstimmung sieht jeder, wer wen gewählt hat', async () => {
   assert.deepEqual(h[0].targets.find((t) => t.name === 'B').voters, ['W']);
   assert.deepEqual(h[0].abstain, ['D']);
 });
+
+test('Abstimmungsmodus: anonym verrät nichts, Anzahl nur Zahlen, offen alles', async () => {
+  for (const mode of ['anonymous', 'count', 'open']) {
+    const { g, P, act, id, startVote } = await setup({
+      W: 'werwolf', A: 'dorfbewohner', B: 'dorfbewohner', C: 'dorfbewohner', D: 'dorfbewohner',
+    }, { voteMode: mode });
+    await act('W', 'werwolf', { target: id('A') });
+    await startVote();
+    await until(() => g.current && g.current.step === 'vote', 'vote');
+    g.handleAction(P('B'), { step: 'vote', target: id('W') });
+    g.handleAction(P('C'), { step: 'vote', target: id('W') });
+    const live = g.viewFor(P('D')).vote;
+    if (mode === 'open') assert.equal(live.votes[id('B')], id('W'));
+    else assert.deepEqual(live.votes, {}, `${mode}: keine Einzelstimmen`);
+    if (mode === 'anonymous') assert.deepEqual(live.counts, {});
+    else assert.equal(live.counts[id('W')], 2);
+    assert.equal(live.done, 2);
+    // eigene Stimme sieht man immer
+    assert.equal(g.viewFor(P('B')).prompt.selected, id('W'));
+    g.handleAction(P('D'), { step: 'vote', target: id('W') });
+    g.handleAction(P('W'), { step: 'vote', target: null });
+    await until(() => g.phase === 'end', 'end');
+    const view = g.viewFor(P('D'));
+    const h = view.voteHistory[0];
+    assert.equal(h.result.name, 'W');
+    if (mode === 'anonymous') {
+      assert.deepEqual(h.targets, []);
+      assert.equal(h.result.count, undefined);
+      assert.equal(h.abstain, null);
+    } else if (mode === 'count') {
+      assert.equal(h.targets[0].count, 3);
+      assert.equal(h.targets[0].voters, null);
+      assert.equal(h.abstainCount, 1);
+    } else {
+      assert.deepEqual(h.targets[0].voters.sort(), ['B', 'C', 'D']);
+      assert.deepEqual(h.abstain, ['W']);
+    }
+  }
+});
+
+test('Abstimmungsmodus lässt sich nur mit gültigen Werten setzen', () => {
+  const g = new Game('X', { speed: 0 });
+  g.addPlayer('A');
+  assert.equal(g.settings.voteMode, 'open');
+  g.hostCommand(g.players[0], 'settings', { voteMode: 'anonymous' });
+  assert.equal(g.settings.voteMode, 'anonymous');
+  g.hostCommand(g.players[0], 'settings', { voteMode: 'quatsch' });
+  assert.equal(g.settings.voteMode, 'anonymous');
+});

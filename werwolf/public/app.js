@@ -383,6 +383,17 @@
         ${toggle('revealRoles', 'Rollen der Toten aufdecken', 'Wer stirbt, dessen Rolle wird verkündet.')}
         ${toggle('deadSeeAll', 'Tote sehen alle Rollen', 'Tote Spieler sehen als Geist, wer was ist – Psst!')}
         ${toggle('harlotDiesAtWolf', 'Dorfnutte stirbt beim Werwolf', 'Schläft sie bei einem Werwolf, wird sie gefressen.')}
+        <div class="setting-block">
+          <div class="txt">🗳️ Abstimmung<small>${{
+            anonymous: 'Geheim: Man sieht nur, wer gehängt wird – nicht wer wen gewählt hat und nicht wie viele Stimmen.',
+            count: 'Man sieht, wie viele Stimmen jeder bekommt – aber nicht von wem.',
+            open: 'Alle sehen live und danach, wer wen gewählt hat.',
+          }[s.settings.voteMode] || ''}</small></div>
+          <div class="seg ${me.isHost ? '' : 'disabled'}">
+            ${[['anonymous', '🕶️ Anonym'], ['count', '🔢 Nur Anzahl'], ['open', '👀 Offen']].map(([k, label]) => `
+              <button class="${s.settings.voteMode === k ? 'on' : ''}" ${me.isHost ? `data-act="voteMode" data-mode="${k}"` : 'disabled'}>${label}</button>`).join('')}
+          </div>
+        </div>
       </div>
 
       ${me.isHost
@@ -602,14 +613,17 @@
     }
 
     if (pr.kind === 'vote') {
-      const counts = {};
       const v = state.vote;
-      if (v) for (const t of Object.values(v.votes)) if (t !== 'none') counts[t] = (counts[t] || 0) + 1;
-      const done = v ? Object.keys(v.votes).length : 0;
+      const counts = v ? v.counts : {};
+      const done = v ? v.done : 0;
       const total = v ? v.voters.length : 0;
+      const modeHint = v && v.mode === 'anonymous'
+        ? '🕶️ Geheime Abstimmung: niemand sieht, wer wen wählt.'
+        : v && v.mode === 'count' ? '🔢 Man sieht nur, wie viele Stimmen jemand hat – nicht von wem.' : '👀 Offene Abstimmung: alle sehen, wer wen wählt.';
       return `<div class="card prompt">
         <h2>${esc(pr.title)}</h2>
         <p class="muted">Tippe auf den Spieler, den du hängen willst. Du kannst deine Stimme ändern, bis alle abgestimmt haben.</p>
+        <p class="small">${modeHint}</p>
         ${choiceGrid(pr.choices, { selected: pr.selected ? [pr.selected] : [], counts })}
         <button class="block ${pr.selected === 'none' ? '' : 'ghost'}" data-act="abstain">🤐 Enthalten</button>
         <p class="center muted small" style="margin-top:10px">
@@ -625,14 +639,16 @@
     const v = s.vote;
     const votesFor = {};
     if (v) for (const [voter, t] of Object.entries(v.votes)) if (t !== 'none') (votesFor[t] = votesFor[t] || []).push(pname(voter));
+    const voteCounts = v ? v.counts : {};
     const cards = s.players.map((p) => {
       const r = p.role ? roleLabel(p.role) : '';
       const vf = votesFor[p.id] || [];
+      const vc = voteCounts[p.id] || 0;
       return `<div class="pcard ${p.alive ? '' : 'dead'} ${p.isYou ? 'you' : ''} ${p.winner ? 'win' : ''}">
         <span class="dot ${p.connected ? '' : 'off'}" title="${p.connected ? 'online' : 'offline'}"></span>
         <div class="pn">${p.alive ? '' : '💀 '}${esc(p.name)}${p.lover ? ' 💞' : ''}</div>
         <div class="pr">${p.isYou && !ui.peek && s.phase !== 'end' ? '<span class="youchip" data-act="peek">👁 Rolle zeigen</span>' : esc(r) || (p.isHost ? '👑 Host' : '&nbsp;')}</div>
-        ${vf.length ? `<div class="votes"><span class="vcount">${vf.length}×</span> ${vf.map(esc).join(', ')}</div>` : ''}
+        ${vc ? `<div class="votes"><span class="vcount">${vc}×</span> ${vf.map(esc).join(', ')}</div>` : ''}
       </div>`;
     }).join('');
     return `<div class="card"><h3>Dorfbewohner</h3><div class="grid">${cards}</div></div>`;
@@ -644,25 +660,30 @@
     if (!hist.length) return '';
     const latestOpen = state.phase === 'day' && !state.vote;
     const items = hist.map((r, i) => ({ r, i })).reverse().map(({ r, i }) => {
+      const cnt = r.result.count ? ` (${r.result.count} ${r.result.count === 1 ? 'Stimme' : 'Stimmen'})` : '';
       const res = r.result.kind === 'lynch'
-        ? `⚰️ ${esc(r.result.name)} gehängt (${r.result.count} ${r.result.count === 1 ? 'Stimme' : 'Stimmen'})`
+        ? `⚰️ ${esc(r.result.name)} gehängt${cnt}`
         : r.result.kind === 'runoff' ? '⚖️ Gleichstand → Stichwahl'
           : r.result.kind === 'tie' ? '⚖️ Erneuter Gleichstand – niemand gehängt'
             : '🤷 Niemand gehängt';
       const rows = r.targets.map((t) => `
-        <li><b>${esc(t.name)}</b> <span class="vcount">${t.voters.length}×</span><br>
-          <span class="muted small">← ${t.voters.map(esc).join(', ')}</span></li>`).join('');
-      const extra = [
-        r.abstain.length ? `<li class="muted small">🤐 Enthalten: ${r.abstain.map(esc).join(', ')}</li>` : '',
-        r.missing.length ? `<li class="muted small">⏳ Nicht abgestimmt: ${r.missing.map(esc).join(', ')}</li>` : '',
-      ].join('');
+        <li><b>${esc(t.name)}</b> <span class="vcount">${t.count}×</span>
+          ${t.voters ? `<br><span class="muted small">← ${t.voters.map(esc).join(', ')}</span>` : ''}</li>`).join('');
+      const extra = r.mode === 'anonymous'
+        ? '<li class="muted small">🕶️ Geheime Abstimmung – nur das Ergebnis ist bekannt.</li>'
+        : [
+          r.abstain && r.abstain.length ? `<li class="muted small">🤐 Enthalten: ${r.abstain.map(esc).join(', ')}</li>` : '',
+          !r.abstain && r.abstainCount ? `<li class="muted small">🤐 Enthaltungen: ${r.abstainCount}</li>` : '',
+          r.missing && r.missing.length ? `<li class="muted small">⏳ Nicht abgestimmt: ${r.missing.map(esc).join(', ')}</li>` : '',
+        ].join('');
       const open = latestOpen && i === hist.length - 1 && r.day === state.dayNum;
       return `<details class="vote-rec" ${open ? 'open' : ''}>
         <summary>Tag ${r.day}${r.round > 1 ? ' · Stichwahl' : ''}: ${res}</summary>
         <ul class="vote-list">${rows}${extra}</ul>
       </details>`;
     }).join('');
-    return `<div class="card"><h3>🗳️ Wer hat wen gewählt?</h3>${items}</div>`;
+    const title = state.settings.voteMode === 'open' ? '🗳️ Wer hat wen gewählt?' : '🗳️ Abstimmungen';
+    return `<div class="card"><h3>${title}</h3>${items}</div>`;
   }
 
   function viewLog() {
@@ -802,6 +823,7 @@
       case 'roleinfo': ui.roleInfo = ui.roleInfo === el.dataset.role ? null : el.dataset.role; render(); break;
       case 'autoroles': host('settings', { autoRoles: true }); break;
       case 'setting': host('settings', { [el.dataset.key]: !state.settings[el.dataset.key] }); break;
+      case 'voteMode': host('settings', { voteMode: el.dataset.mode }); break;
       case 'start': host('start'); break;
       case 'skip':
         if (confirm('Aktuellen Schritt wirklich überspringen?')) { ui.menu = false; host('skip'); }

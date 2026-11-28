@@ -123,6 +123,8 @@ class Game {
       revealRoles: true,
       deadSeeAll: true,
       harlotDiesAtWolf: true,
+      // open = wer wen gewählt hat · count = nur Stimmenzahl · anonymous = nur das Ergebnis
+      voteMode: 'open',
     };
     this.narrationSeq = 0;
     this.stepSeq = 0;
@@ -367,6 +369,7 @@ class Game {
         for (const k of ['revealRoles', 'deadSeeAll', 'harlotDiesAtWolf']) {
           if (typeof args[k] === 'boolean') s[k] = args[k];
         }
+        if (['open', 'count', 'anonymous'].includes(args.voteMode)) s.voteMode = args.voteMode;
         if (args.autoRoles === true) {
           s.autoRoles = true;
           this.updateAutoRoles();
@@ -728,6 +731,7 @@ class Game {
       day: this.dayNum,
       round,
       votes: voters.map((v) => ({ voter: v, target: votes[v] || null })),
+      mode: this.settings.voteMode,
       result: !top.length ? { kind: 'none' } : top.length > 1 ? { kind: round === 1 ? 'runoff' : 'tie' } : { kind: 'lynch', id: top[0], count: max },
     };
     this.voteHistory.push(record);
@@ -745,7 +749,7 @@ class Game {
       return;
     }
     const victim = this.player(top[0]);
-    await this.narrate(say('lynch', victim.name, max));
+    await this.narrate(this.settings.voteMode === 'anonymous' ? say('lynchAnon', victim.name) : say('lynch', victim.name, max));
     if (victim.role === 'narr') {
       victim.alive = false;
       this.addNews({ id: victim.id, name: victim.name, how: 'wurde gehängt' });
@@ -1038,10 +1042,17 @@ class Game {
       canSkip: isHost && !!c && c.step !== 'discussion' && c.step !== 'vote',
     };
     if (c && c.step === 'vote') {
+      // Je nach Einstellung nur so viel verraten, wie erlaubt ist
+      const mode = this.settings.voteMode;
+      const counts = {};
+      for (const t of Object.values(c.data.votes)) if (t !== 'none') counts[t] = (counts[t] || 0) + 1;
       view.vote = {
+        mode,
         round: c.data.round,
         candidates: c.data.candidates,
-        votes: c.data.votes,
+        votes: mode === 'open' ? c.data.votes : {},
+        counts: mode === 'anonymous' ? {} : counts,
+        done: Object.keys(c.data.votes).length,
         voters: c.actors,
         closing: c.data.closing || null,
       };
@@ -1061,13 +1072,21 @@ class Game {
             byTarget.get(target).push(name(voter));
           }
         }
+        const open = r.mode === 'open';
+        const anon = r.mode === 'anonymous';
+        const result = r.result.kind === 'lynch' ? { ...r.result, name: name(r.result.id) } : { ...r.result };
+        if (anon) delete result.count;
         return {
           day: r.day,
           round: r.round,
-          result: r.result.kind === 'lynch' ? { ...r.result, name: name(r.result.id) } : r.result,
-          targets: [...byTarget].map(([id, voters]) => ({ id, name: name(id), voters })).sort((a, b) => b.voters.length - a.voters.length),
-          abstain,
-          missing,
+          mode: r.mode,
+          result,
+          targets: anon ? [] : [...byTarget]
+            .map(([id, voters]) => ({ id, name: name(id), count: voters.length, voters: open ? voters : null }))
+            .sort((a, b) => b.count - a.count),
+          abstain: open ? abstain : null,
+          abstainCount: anon ? null : abstain.length,
+          missing: open ? missing : null,
         };
       });
     }

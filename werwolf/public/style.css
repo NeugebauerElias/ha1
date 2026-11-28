@@ -291,3 +291,12 @@ details summary { cursor: pointer; font-weight: 600; }
 .vote-list { list-style: none; padding: 0; margin: 8px 0 0; }
 .vote-list li { padding: 6px 0; }
 .vote-list .vcount { color: var(--danger); font-weight: 800; }
+
+/* ---------- Auswahl (Abstimmungsmodus) ---------- */
+.setting-block { padding: 10px 0; }
+.setting-block .txt small { display: block; color: var(--muted); font-size: .8rem; margin-bottom: 8px; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: rgba(0,0,0,.25); }
+.seg button { min-height: 42px; padding: 6px 4px; font-size: .85rem; border-radius: 10px; background: transparent; color: var(--text); }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+.seg.disabled button:disabled { opacity: 1; cursor: default; }
+.seg.disabled button:not(.on) { opacity: .55; }

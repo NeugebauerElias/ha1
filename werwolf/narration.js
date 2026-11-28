@@ -120,6 +120,10 @@ const T = {
     (name, votes) => `Das Urteil ist gefallen. Mit ${votes} ${votes === 1 ? 'Stimme' : 'Stimmen'} schickt das Dorf ${name} an den Galgen.`,
     (name, votes) => `${votes} ${votes === 1 ? 'Finger zeigt' : 'Finger zeigen'} auf ${name}. Es gibt kein Zurück. ${name} wird gehängt.`,
   ],
+  lynchAnon: [
+    (name) => `Die Stimmen sind gezählt. Das Dorf schickt ${name} an den Galgen.`,
+    (name) => `Das Urteil ist gefallen. Wer wie gestimmt hat, bleibt im Dunkeln. ${name} wird gehängt.`,
+  ],
   hunterWake: [
     (name) => `Doch ${name} war der Jäger! Mit letzter Kraft greift ${name} nach dem Gewehr.`,
     (name) => `${name} war der Jäger, und Jäger gehen nicht allein. Ein letzter Schuss bleibt.`,

@@ -36,7 +36,10 @@ Ist eine Rolle tot, wird ihr Schritt trotzdem mit zufälliger Dauer angesagt, da
 
 **Abstimmung:** Wer die meisten Stimmen hat, wird gehängt. Bei Gleichstand gibt es eine Stichwahl, bei erneutem Gleichstand stirbt niemand.
 
-**Einstellungen (Lobby):** Rollen der Toten aufdecken · Tote sehen alle Rollen · Dorfnutte stirbt beim Werwolf.
+**Einstellungen (Lobby):** Rollen der Toten aufdecken · Tote sehen alle Rollen · Dorfnutte stirbt beim Werwolf · Abstimmung:
+- 🕶️ **Anonym:** Man sieht nur, wer gehängt wird.
+- 🔢 **Nur Anzahl:** Man sieht, wie viele Stimmen jeder hat, aber nicht von wem.
+- 👀 **Offen:** Alle sehen live und danach, wer wen gewählt hat.
 
 ## Lokal starten (z. B. im WLAN)
 
